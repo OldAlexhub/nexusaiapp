@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { Native, nativeEvents, cached, saveCache } from './native';
 import { request, read, ApiError } from './services';
 import { useApp } from './state';
+import { inferCompanion } from './inference';
 
 export type CompanionRun = {
   id: string;
@@ -89,7 +90,7 @@ export async function refreshCompanion() {
           created_at: new Date().toISOString(),
           source_record_id: p.sourceRecordId,
         });
-    useCompanion.setState({ items, loaded: true });
+    useCompanion.setState({ items, loaded: true, error: '' });
   } catch (e: any) {
     useCompanion.setState({ error: e.message, loaded: true });
   }
@@ -245,35 +246,14 @@ async function runOne(p: Pending) {
         : ''
     }`;
     try {
-      try {
-        answer = JSON.parse(
-          await Native.chatInfer(
-            JSON.stringify({
-              model: model.slug,
-              input,
-              tools: [...context.tools, { type: 'web_search' }],
-              instructions,
-            }),
-            p.id,
-          ),
-        );
-      } catch (e: any) {
-        if (!e.message?.includes('WEB_SEARCH_UNAVAILABLE')) throw e;
-        phase('Web search unavailable · preparing an unverified draft');
-        answer = JSON.parse(
-          await Native.chatInfer(
-            JSON.stringify({
-              model: model.slug,
-              input,
-              tools: context.tools,
-              instructions:
-                instructions +
-                '\nWeb search was explicitly rejected by the account/model. Tell the owner briefly that live research is unavailable. Never claim verified venues, availability or current facts. Offer useful unverified planning and a browser search suggestion if needed.',
-            }),
-            p.id,
-          ),
-        );
-      }
+      answer = await inferCompanion(
+        model.slug,
+        input,
+        context.tools,
+        instructions,
+        p.id,
+        phase,
+      );
     } finally {
       delta?.remove();
       progress?.remove();
@@ -327,16 +307,20 @@ async function runOne(p: Pending) {
   patch(p.id, complete);
   useCompanion.setState(s => ({ revision: s.revision + 1, partial: '' }));
 }
-export function processCompanion() {
+export function processCompanion(background = false) {
   if (working) return working;
   working = (async () => {
-    if (AppState.currentState !== 'active' || !useApp.getState().session)
+    if (
+      (!background && AppState.currentState !== 'active') ||
+      !useApp.getState().session
+    )
       return;
     useCompanion.setState({ busy: true });
     try {
       for (
         let count = 0;
-        count < 10 && AppState.currentState === 'active';
+        count < (background ? 1 : 10) &&
+        (background || AppState.currentState === 'active');
         count++
       ) {
         await saving;
@@ -378,18 +362,23 @@ export function processCompanion() {
   });
   return working;
 }
-export async function resumeCompanion() {
+export async function resumeCompanion(background = false) {
   if (
     working ||
     !useApp.getState().session ||
-    AppState.currentState !== 'active'
+    (!background && AppState.currentState !== 'active')
   )
     return;
   await refreshCompanion();
-  await processCompanion();
+  const hadWork = ((await cached<Pending[]>('companion-outbox')) ?? []).some(
+    p => !p.failed,
+  );
+  await processCompanion(background);
+  if (background && hadWork) return;
   // Dashboard requests are explicitly authored by this owner. Run while the phone is open, without a second approval form.
   if (!useCompanion.getState().authorized || working) return;
   try {
+    await request('/companion/daily', {});
     const jobs = await request('/ai-requests');
     const job = jobs.items.find(
       (v: any) =>
@@ -406,10 +395,18 @@ export async function resumeCompanion() {
               ? { ...p, job: { ...job, ...lease }, failed: false }
               : p,
           )
-        : [...q, { id: job.id, prompt: job.prompt, job: { ...job, ...lease } }],
+        : [
+            ...q,
+            {
+              id: job.id,
+              prompt: job.prompt,
+              sourceRecordId: job.source_record_id ?? undefined,
+              job: { ...job, ...lease },
+            },
+          ],
     );
     await refreshCompanion();
-    await processCompanion();
+    await processCompanion(background);
   } catch {
     /* An active lease on another phone or a disconnected Nexus is retried on resume. */
   }

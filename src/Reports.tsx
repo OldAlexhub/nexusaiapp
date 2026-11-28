@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Switch, Pressable } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { modules } from '../shared/core/index';
 import { Native } from './native';
 import { read, request } from './services';
+import { sendCompanion } from './companion';
 import {
   Page,
   Heading,
@@ -21,7 +22,7 @@ import {
   useT,
   useColors,
 } from './ui';
-export function ReportsScreen() {
+export function ReportsScreen({ route, navigation }: any) {
   const t = useT(),
     c = useColors(),
     cache = useQueryClient(),
@@ -43,6 +44,12 @@ export function ReportsScreen() {
     [recurring, setRecurring] = useState(false),
     [frequency, setFrequency] = useState('weekly'),
     [error, setError] = useState('');
+  useEffect(() => {
+    if (route.params?.id)
+      read(`/reports/${route.params.id}`)
+        .then(setSelected)
+        .catch(e => setError(e.message));
+  }, [route.params?.id]);
   const mutation = useMutation({
     mutationFn: async () => {
       const spec = {
@@ -94,7 +101,40 @@ export function ReportsScreen() {
         )}
       />
       <Button
-        title={t('Create a report', 'إنشاء تقرير')}
+        title={t('Review my week', 'راجع أسبوعي')}
+        onPress={async () => {
+          try {
+            setSelected(
+              await request('/reports', {
+                name: t('My week', 'أسبوعي'),
+                period: 'weekly',
+                modules: [...modules],
+                aiEnhanced: false,
+              }),
+            );
+            cache.invalidateQueries();
+          } catch (e: any) {
+            setError(e.message);
+          }
+        }}
+      />
+      <Button
+        secondary
+        title={t('Ask for a report or schedule', 'اطلب تقريراً أو جدولاً')}
+        onPress={async () => {
+          try {
+            await sendCompanion(
+              'Help me review my progress from my saved records. Ask only if you need to know the period or focus; gather the actual figures and explain what matters.',
+            );
+            navigation.navigate('Main', { screen: 'Companion' });
+          } catch (e: any) {
+            setError(e.message);
+          }
+        }}
+      />
+      <Button
+        secondary
+        title={t('Custom report options', 'خيارات تقرير مخصص')}
         onPress={() => setCreate(true)}
       />
       <ErrorBox error={error || query.error || manage.error} />
@@ -269,7 +309,12 @@ export function ReportsScreen() {
               >
                 <View
                   style={{
-                    width: `${Math.min(100, (g.records / Math.max(1, selected.result.summary.records)) * 100)}%`,
+                    width: `${Math.min(
+                      100,
+                      (g.records /
+                        Math.max(1, selected.result.summary.records)) *
+                        100,
+                    )}%`,
                     height: 8,
                     backgroundColor: c.primary,
                     borderRadius: 4,

@@ -35,6 +35,7 @@ import {
 import { useApp } from './state';
 import { Body, Button, useColors, useT } from './ui';
 import { Reading } from './Reading';
+import { Speech } from './Speech';
 
 export function CompanionScreen({ navigation }: any) {
   const c = useColors(),
@@ -205,6 +206,21 @@ export function CompanionScreen({ navigation }: any) {
             {r.result.nextStep}
           </Body>
         ) : null}
+        {r.status === 'completed' &&
+          r.result?.effects?.map((effect: any) => (
+            <Button
+              key={effect.id}
+              secondary
+              title={effect.title}
+              onPress={() =>
+                navigation.navigate(
+                  effect.type === 'reminder' ? 'Reminders' : 'Reports',
+                  { id: effect.id },
+                )
+              }
+            />
+          ))}
+        {done && !!r.response && <Speech text={r.response} />}
         {r.result?.webSearched && (
           <Body muted style={{ fontSize: 12, marginTop: 12 }}>
             {t('Web research completed', 'اكتمل البحث على الإنترنت')}
@@ -266,19 +282,20 @@ export function CompanionScreen({ navigation }: any) {
               </Text>
             </Pressable>
           )}
-          {r.status === 'completed' && !!r.result?.changes?.length && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                undoCompanion(r).catch(e => Alert.alert('Undo', e.message))
-              }
-              style={{ padding: 10 }}
-            >
-              <Text style={{ color: c.muted, fontSize: 13 }}>
-                {t('Undo saved changes', 'تراجع عن الحفظ')}
-              </Text>
-            </Pressable>
-          )}
+          {r.status === 'completed' &&
+            (!!r.result?.changes?.length || !!r.result?.effects?.length) && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  undoCompanion(r).catch(e => Alert.alert('Undo', e.message))
+                }
+                style={{ padding: 10 }}
+              >
+                <Text style={{ color: c.muted, fontSize: 13 }}>
+                  {t('Undo saved changes', 'تراجع عن الحفظ')}
+                </Text>
+              </Pressable>
+            )}
           {!done && !active && (
             <Button
               title={t('Continue this request', 'متابعة الطلب')}

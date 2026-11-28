@@ -33,7 +33,7 @@ object NexusNotifications {
     store.cacheSet("notification_plan",plan.toString())
   }
   fun restore(context:Context){val store=NexusStore(context);store.readableDatabase.rawQuery("SELECT id,at FROM alarms WHERE status='scheduled'",null).use{while(it.moveToNext())if(it.getLong(1)>System.currentTimeMillis()-3600000)schedule(context,it.getString(0),it.getLong(1))};enqueueSync(context)}
-  fun enqueueSync(context:Context){val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();WorkManager.getInstance(context).enqueueUniquePeriodicWork("nexus-sync",ExistingPeriodicWorkPolicy.KEEP,PeriodicWorkRequestBuilder<NexusSyncWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())}
+  fun enqueueSync(context:Context){NexusCompanionWorker.schedule(context);val constraints=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();WorkManager.getInstance(context).enqueueUniquePeriodicWork("nexus-sync",ExistingPeriodicWorkPolicy.KEEP,PeriodicWorkRequestBuilder<NexusSyncWorker>(15,TimeUnit.MINUTES).setConstraints(constraints).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())}
   fun cancelAll(context:Context,store:NexusStore){store.readableDatabase.rawQuery("SELECT id FROM alarms",null).use{while(it.moveToNext())cancel(context,it.getString(0))};WorkManager.getInstance(context).cancelUniqueWork("nexus-sync")}
 }
 class NexusAlarmReceiver:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){

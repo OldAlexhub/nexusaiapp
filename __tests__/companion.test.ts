@@ -34,6 +34,7 @@ jest.mock('../src/services', () => {
   return { request: jest.fn(), read: jest.fn(), ApiError };
 });
 import { Native, cached, saveCache } from '../src/native';
+import { inferCompanion } from '../src/inference';
 import { request, read, ApiError } from '../src/services';
 import { useApp } from '../src/state';
 import {
@@ -209,4 +210,83 @@ test('Multiple shared meeting results survive offline and acknowledging one neve
   );
   await removeMeeting(a.shareId);
   expect((await pendingMeetings()).map(v => v.shareId)).toEqual([b.shareId]);
+});
+test('Companion gathers saved context using matched call IDs before producing a save', async () => {
+  const output = [
+    { type: 'reasoning', encrypted_content: 'synthetic' },
+    {
+      type: 'function_call',
+      name: 'consult_nexus',
+      call_id: 'call-1',
+      arguments: '{"kind":"learning"}',
+    },
+  ];
+  infer
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: '',
+        output,
+        toolCalls: [
+          {
+            tool: 'consult_nexus',
+            callId: 'call-1',
+            parameters: { kind: 'learning' },
+          },
+        ],
+        citations: [
+          {
+            url: 'https://example.org/a',
+            title: 'Source',
+            start_index: 0,
+            end_index: 1,
+          },
+        ],
+        webSearched: true,
+      }),
+    )
+    .mockResolvedValueOnce(
+      JSON.stringify({
+        text: 'Continue this lesson',
+        toolCalls: [],
+        citations: [],
+        webSearched: false,
+      }),
+    );
+  requestMock.mockResolvedValue({
+    records: [{ title: 'Actual saved lesson' }],
+  });
+  const answer = await inferCompanion(
+    'test',
+    [],
+    [],
+    'Gather context',
+    'run-1',
+    () => {},
+  );
+  expect(requestMock).toHaveBeenCalledWith('/companion/runs/run-1/consult', {
+    kind: 'learning',
+  });
+  const second = JSON.parse(infer.mock.calls[1][0]);
+  expect(second.input).toContainEqual({
+    type: 'function_call_output',
+    call_id: 'call-1',
+    output: JSON.stringify({ records: [{ title: 'Actual saved lesson' }] }),
+  });
+  expect(answer.webSearched).toBe(true);
+  expect(answer.citations[0].start_index).toBeUndefined();
+});
+test('A mixed gather and write answer makes no changes', async () => {
+  infer.mockResolvedValueOnce(
+    JSON.stringify({
+      output: [],
+      toolCalls: [
+        { tool: 'consult_nexus', callId: 'x', parameters: { kind: 'family' } },
+        { tool: 'organize_life', parameters: { records: [] } },
+      ],
+    }),
+  );
+  await expect(
+    inferCompanion('test', [], [], '', 'run', () => {}),
+  ).rejects.toThrow('Gather context');
+  expect(requestMock).not.toHaveBeenCalled();
 });

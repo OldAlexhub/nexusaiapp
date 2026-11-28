@@ -100,8 +100,9 @@ class ChatGptSession(private val context:Context,private val store:NexusStore) {
   return list().put("remoteRevocationConfirmed",revoked)
  }
  fun infer(request:JSONObject,onProgress:(String)->Unit={},onDelta:(String)->Unit):JSONObject {
-  val token=access();require(request.getJSONArray("input").toString().length<=60000){"Context is too large"}
+  val token=access();require(request.getJSONArray("input").toString().length<=240000){"Context is too large. Ask a more focused follow-up."}
   val payload=JSONObject().put("model",request.getString("model")).put("input",request.getJSONArray("input")).put("instructions",request.optString("instructions")).put("store",false).put("stream",true)
+  payload.put("include",JSONArray().put("reasoning.encrypted_content"))
   request.optJSONArray("tools")?.let{definitions->for(i in 0 until definitions.length()){val group=definitions.getJSONObject(i);if(group.getString("type")=="web_search")continue;require(group.getString("type")=="namespace"&&group.getString("name")=="nexus");val list=group.getJSONArray("tools");for(j in 0 until list.length())require(ChatResponseAccumulator.allowedTools.contains(list.getJSONObject(j).getString("name")))};payload.put("tools",definitions)}
   val c=URL("https://api.openai.com/v1/responses").openConnection() as HttpURLConnection;inference=c;c.requestMethod="POST";c.connectTimeout=20000;c.readTimeout=90000;c.instanceFollowRedirects=false;c.doOutput=true;c.setRequestProperty("Authorization","Bearer $token");c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("Accept","text/event-stream")
   val accumulator=ChatResponseAccumulator(onDelta)

@@ -139,17 +139,23 @@ export const dataSchemas = {
       wentWell: z.array(short).max(30).default([]),
       improvements: z.array(short).max(30).default([]),
       decisionsNeeded: z.array(short).max(30).default([]),
-      sourceProvider: z.enum(["memomind", "import", "manual"]).default("manual"),
-      analysisProvider: z.enum(["memomind", "chatgpt_android", "none"]).default("none"),
+      sourceProvider: z
+        .enum(["memomind", "import", "manual"])
+        .default("manual"),
+      analysisProvider: z
+        .enum(["memomind", "chatgpt_android", "none"])
+        .default("none"),
       dateKnown: z.boolean().default(false),
     })
     .strict(),
-  briefing: z.object({
-    script: text.default(""),
-    talkingPoints: z.array(short).max(30).default([]),
-    targetMinutes: z.number().min(1).max(120).default(3),
-    references: z.array(short).max(30).default([]),
-  }).strict(),
+  briefing: z
+    .object({
+      script: text.default(""),
+      talkingPoints: z.array(short).max(30).default([]),
+      targetMinutes: z.number().min(1).max(120).default(3),
+      references: z.array(short).max(30).default([]),
+    })
+    .strict(),
   action: z
     .object({
       owner: optionalText,
@@ -204,6 +210,41 @@ export const dataSchemas = {
       references: z.array(short).max(30).default([]),
       verified: z.boolean().default(false),
       order: z.number().int().nonnegative().default(0),
+      estimatedMinutes: z.number().int().min(1).max(180).default(5),
+      prerequisites: z.array(uuid).max(20).default([]),
+      quiz: z
+        .array(
+          z
+            .object({
+              prompt: short.min(1),
+              options: z.array(short.min(1)).min(2).max(6),
+              correctOption: z.number().int().min(0).max(5),
+              explanation: text.default(""),
+              skill: short.default("Practice"),
+            })
+            .refine(
+              (q) => q.correctOption < q.options.length,
+              "Answer must refer to one of the options",
+            ),
+        )
+        .max(10)
+        .default([]),
+      visual: z
+        .object({
+          type: z.enum(["steps", "bars"]),
+          title: short,
+          items: z
+            .array(
+              z.object({
+                label: short,
+                value: z.number().finite().optional(),
+                detail: short.optional(),
+              }),
+            )
+            .min(1)
+            .max(12),
+        })
+        .optional(),
     })
     .strict(),
   learning_session: z
@@ -227,6 +268,7 @@ export const dataSchemas = {
       score: z.number().min(0).max(100),
       weakAreas: z.array(short).default([]),
       feedback: text.default(""),
+      answers: z.array(z.number().int().min(0).max(5)).max(10).optional(),
     })
     .strict(),
   worship_goal: z
@@ -235,6 +277,9 @@ export const dataSchemas = {
       unit: short.default("times"),
       frequency: z.enum(["daily", "weekly", "monthly"]).default("daily"),
       trackingEnabled: z.boolean().default(false),
+      surah: z.number().int().min(1).max(114).optional(),
+      fromAyah: z.number().int().min(1).max(286).optional(),
+      toAyah: z.number().int().min(1).max(286).optional(),
     })
     .strict(),
   worship_log: z
@@ -268,6 +313,36 @@ export const dataSchemas = {
       repository: z.url().optional(),
       architecture: text.default(""),
       nextAction: text.default(""),
+      githubSyncEnabled: z.boolean().default(false),
+      repositorySnapshot: z
+        .object({
+          fetchedAt: iso,
+          branch: short,
+          description: short,
+          openIssues: z.number().int().nonnegative(),
+          commits: z
+            .array(z.object({ sha: short, message: short, url: z.url() }))
+            .max(10),
+          issues: z
+            .array(
+              z.object({
+                number: z.number().int(),
+                title: short,
+                url: z.url(),
+              }),
+            )
+            .max(20),
+          pulls: z
+            .array(
+              z.object({
+                number: z.number().int(),
+                title: short,
+                url: z.url(),
+              }),
+            )
+            .max(20),
+        })
+        .optional(),
     })
     .strict(),
   project_session: z
@@ -413,6 +488,8 @@ export const reminderSchema = z
       }),
       z.object({
         type: z.literal("prayer"),
+        start: dateOnly.optional(),
+        end: dateOnly.optional(),
         prayer: z.enum(prayerNames),
         offsetMinutes: z.number().int().min(-180).max(180).default(0),
         days: z
@@ -424,6 +501,19 @@ export const reminderSchema = z
         type: z.literal("event"),
         recordId: uuid,
         offsetMinutes: z.number().int().min(-10080).max(10080).default(0),
+      }),
+      z.object({
+        type: z.literal("interval"),
+        everyMinutes: z.number().int().min(30).max(720),
+        fromTime: timeOnly,
+        toTime: timeOnly,
+        start: dateOnly,
+        end: dateOnly.optional(),
+        days: z
+          .array(z.number().int().min(1).max(7))
+          .min(1)
+          .max(7)
+          .default([1, 2, 3, 4, 5, 6, 7]),
       }),
     ]),
     enabled: z.boolean().default(true),
@@ -445,6 +535,9 @@ export const preferencesSchema = z
     dailyNotificationLimit: z.number().int().min(0).max(50).default(6),
     aiClassifications: z.array(z.enum(classifications)).default([]),
     companionMemory: z.boolean().default(true),
+    proactiveBriefing: z.boolean().default(true),
+    autoOrganizeImports: z.boolean().default(true),
+    backgroundCompanion: z.boolean().default(true),
     aiModules: z.array(z.enum(modules)).default([]),
     todayModules: z.array(z.enum(modules)).default([...modules]),
   })

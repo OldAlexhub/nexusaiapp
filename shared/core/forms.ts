@@ -246,6 +246,7 @@ export const fields: Record<Kind, Field[]> = {
   ],
   project: [
     { key: "repository", label: "Repository URL", type: "url" },
+    {key:'githubSyncEnabled',label:'Gather read-only GitHub updates automatically',type:'boolean'},
     { key: "architecture", label: "Architecture notes", type: "long" },
     { key: "nextAction", label: "Exact next action", type: "long" },
   ],

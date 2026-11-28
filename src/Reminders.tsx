@@ -3,11 +3,7 @@ import { View, Alert, Switch } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { Bell, Plus } from 'lucide-react-native';
-import {
-  modules,
-  prayerNames,
-  reminderSchema,
-} from '../shared/core/index';
+import { modules, prayerNames, reminderSchema } from '../shared/core/index';
 import { read, request, synchronize } from './services';
 import {
   Page,
@@ -42,6 +38,15 @@ export function ReminderEditor({
     [type, setType] = useState(reminder?.schedule.type ?? 'once'),
     [at, setAt] = useState<string | null>(reminder?.schedule.at ?? null),
     [time, setTime] = useState(reminder?.schedule.time ?? '09:00'),
+    [fromTime, setFromTime] = useState(reminder?.schedule.fromTime ?? '09:00'),
+    [toTime, setToTime] = useState(reminder?.schedule.toTime ?? '20:00'),
+    [every, setEvery] = useState(
+      String(reminder?.schedule.everyMinutes ?? 120),
+    ),
+    [start, setStart] = useState(
+      reminder?.schedule.start ?? DateTime.now().toISODate(),
+    ),
+    [end, setEnd] = useState(reminder?.schedule.end ?? ''),
     [prayer, setPrayer] = useState(reminder?.schedule.prayer ?? 'dhuhr'),
     [offset, setOffset] = useState(
       String(reminder?.schedule.offsetMinutes ?? 0),
@@ -66,15 +71,33 @@ export function ReminderEditor({
         type === 'once'
           ? { type, at }
           : type === 'fixed'
-            ? {
-                type,
-                time,
-                start: reminder?.schedule.start ?? DateTime.now().toISODate(),
-                days,
-              }
-            : type === 'prayer'
-              ? { type, prayer, offsetMinutes: Number(offset), days }
-              : { type, recordId: record, offsetMinutes: Number(offset) };
+          ? {
+              type,
+              time,
+              start,
+              end: end || undefined,
+              days,
+            }
+          : type === 'prayer'
+          ? {
+              type,
+              prayer,
+              offsetMinutes: Number(offset),
+              days,
+              start,
+              end: end || undefined,
+            }
+          : type === 'interval'
+          ? {
+              type,
+              fromTime,
+              toTime,
+              everyMinutes: Number(every),
+              start,
+              end: end || undefined,
+              days,
+            }
+          : { type, recordId: record, offsetMinutes: Number(offset) };
       const value = reminderSchema.parse({
         title,
         body,
@@ -87,8 +110,10 @@ export function ReminderEditor({
         schedule,
         priority,
         enabled: reminder?.enabled ?? true,
-        classification: module === 'worship' ? 'religious' : 'personal',
-        channels: ['android', 'dashboard'],
+        classification:
+          reminder?.classification ??
+          (module === 'worship' ? 'religious' : 'personal'),
+        channels: reminder?.channels ?? ['android', 'dashboard'],
       });
       const r = reminder
         ? await request(
@@ -141,6 +166,7 @@ export function ReminderEditor({
           },
           { value: 'prayer', label: t('Relative to prayer', 'مرتبط بالصلاة') },
           { value: 'event', label: t('Relative to an event', 'مرتبط بحدث') },
+          { value: 'interval', label: t('Gentle intervals', 'فترات تذكير') },
         ]}
       />
       {type === 'once' ? (
@@ -159,6 +185,25 @@ export function ReminderEditor({
           onChange={setPrayer}
           options={prayerNames.map(p => ({ value: p, label: p }))}
         />
+      ) : type === 'interval' ? (
+        <>
+          <Input
+            label={t('Every (minutes)', 'كل (دقائق)')}
+            value={every}
+            onChangeText={setEvery}
+            keyboardType="numeric"
+          />
+          <Input
+            label={t('From time', 'من الساعة')}
+            value={fromTime}
+            onChangeText={setFromTime}
+          />
+          <Input
+            label={t('Until time', 'حتى الساعة')}
+            value={toTime}
+            onChangeText={setToTime}
+          />
+        </>
       ) : (
         <Select
           label={t('Event', 'الحدث')}
@@ -183,7 +228,21 @@ export function ReminderEditor({
           keyboardType="numeric"
         />
       )}
-      {['fixed', 'prayer'].includes(type) && (
+      {['fixed', 'prayer', 'interval'].includes(type) && (
+        <>
+          <Input
+            label={t('Start date · YYYY-MM-DD', 'تاريخ البداية · YYYY-MM-DD')}
+            value={start ?? ''}
+            onChangeText={setStart}
+          />
+          <Input
+            label={t('End date · optional', 'تاريخ النهاية · اختياري')}
+            value={end}
+            onChangeText={setEnd}
+          />
+        </>
+      )}
+      {['fixed', 'prayer', 'interval'].includes(type) && (
         <Card>
           <Title>{t('Repeat on', 'أيام التكرار')}</Title>
           {[
@@ -331,10 +390,12 @@ export function RemindersScreen() {
               {r.schedule.type === 'once'
                 ? new Date(r.schedule.at).toLocaleString()
                 : r.schedule.type === 'prayer'
-                  ? `${r.schedule.prayer} ${r.schedule.offsetMinutes >= 0 ? '+' : ''}${r.schedule.offsetMinutes} min`
-                  : r.schedule.type === 'fixed'
-                    ? r.schedule.time
-                    : t('Relative to an event', 'مرتبط بحدث')}
+                ? `${r.schedule.prayer} ${
+                    r.schedule.offsetMinutes >= 0 ? '+' : ''
+                  }${r.schedule.offsetMinutes} min`
+                : r.schedule.type === 'fixed'
+                ? r.schedule.time
+                : t('Relative to an event', 'مرتبط بحدث')}
             </Body>
             <Button
               title={t('Edit', 'تعديل')}

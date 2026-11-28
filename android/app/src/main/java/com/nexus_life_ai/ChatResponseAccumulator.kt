@@ -5,17 +5,19 @@ import org.json.JSONObject
 
 /** Only completed, bounded output can be submitted to Nexus for validation. */
 class ChatResponseAccumulator(private val onDelta:(String)->Unit) {
- companion object { val allowedTools=setOf("create_memory","propose_task","schedule_reminder","complete_task","save_project_session","organize_life") }
+ companion object { val allowedTools=setOf("create_memory","propose_task","schedule_reminder","complete_task","save_project_session","organize_life","consult_nexus") }
  private val text=StringBuilder()
  private var completed=false
  private val calls=JSONArray()
  private val citations=JSONArray()
  private var webSearched=false
+ private var continuation=JSONArray()
  fun accept(event:JSONObject) {
   when(event.optString("type")) {
    "response.output_text.delta" -> {val delta=event.getString("delta");require(text.length+delta.length<=100000){"Response exceeded the local size limit"};text.append(delta);onDelta(delta)}
    "response.completed" -> {
     val output=event.optJSONObject("response")?.optJSONArray("output")?:JSONArray()
+    require(output.toString().length<=240000){"Response context exceeded the local continuation limit"};continuation=output
     var textOffset=0
     for(i in 0 until output.length()) {
      val item=output.getJSONObject(i)
@@ -37,7 +39,7 @@ class ChatResponseAccumulator(private val onDelta:(String)->Unit) {
       val name=item.getString("name").removePrefix("nexus.");val namespace=item.optString("namespace")
       require((namespace.isEmpty() || namespace=="nexus") && allowedTools.contains(name)){"Unsupported action proposal"}
       val args=item.getString("arguments");require(args.length<=(if(name=="organize_life")150000 else 20000) && calls.length()<8){"Too many proposed changes"}
-      calls.put(JSONObject().put("tool",name).put("parameters",JSONObject(args)))
+      calls.put(JSONObject().put("tool",name).put("parameters",JSONObject(args)).put("callId",item.optString("call_id")))
      }
     }
     completed=true
@@ -47,6 +49,6 @@ class ChatResponseAccumulator(private val onDelta:(String)->Unit) {
  }
  fun finish():JSONObject {
   check(completed){"Connection ended before ChatGPT completed the response. Partial text was not saved as a completed answer."}
-  return JSONObject().put("text",text.toString()).put("toolCalls",calls).put("citations",citations).put("webSearched",webSearched).put("provider","chatgpt_android").put("completed",true)
+  return JSONObject().put("text",text.toString()).put("toolCalls",calls).put("citations",citations).put("webSearched",webSearched).put("output",continuation).put("provider","chatgpt_android").put("completed",true)
  }
 }

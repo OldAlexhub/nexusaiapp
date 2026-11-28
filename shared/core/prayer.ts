@@ -127,6 +127,31 @@ export function reminderOccurrences(
   for (let i = 0; day < end && i < 400; i++, day = day.plus({ days: 1 })) {
     const date = day.toISODate()!;
     if (!schedule.days.includes(day.weekday)) continue;
+    if (
+      (schedule.start && date < schedule.start) ||
+      (schedule.end && date > schedule.end)
+    )
+      continue;
+    if (schedule.type === "interval") {
+      const minute = (time: string) =>
+        Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+      for (
+        let value = minute(schedule.fromTime);
+        value <= minute(schedule.toTime);
+        value += schedule.everyMinutes
+      ) {
+        try {
+          add(
+            localTime(
+              date,
+              `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`,
+              zone,
+            ),
+          );
+        } catch {}
+      }
+      continue;
+    }
     if (schedule.type === "fixed") {
       if (date < schedule.start || (schedule.end && date > schedule.end))
         continue;

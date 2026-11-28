@@ -27,6 +27,8 @@ export const Native = NativeModules.NexusNative as {
   consumeShare(): Promise<string | null>;
   pickTranscript(): Promise<string | null>;
   speak(text: string, language: string): Promise<boolean>;
+  stopSpeech(): Promise<boolean>;
+  attachMeetingAudio(id: string): Promise<string | null>;
   stopSpeaking(): void;
   chatAccounts(): Promise<string>;
   chatAuthorize(clientId: string | null): Promise<string>;

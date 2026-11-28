@@ -2,15 +2,15 @@
 
 Personal companion to MemoMind One. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
 
-## Use version 1.1
+## Use version 1.2
 
-Update the existing installation with artifacts/Nexus-Life-AI-1.1.apk. Do not uninstall first: updating preserves ChatGPT authorization, device keys, preferences and pending work.
+Update the existing installation with artifacts/Nexus-Life-AI-1.2.apk. Do not uninstall first: updating preserves ChatGPT authorization, device keys, preferences and pending work.
 
 The phone opens to Companion, with Today and Saved beside it. Tell Nexus what you need by typing or short dictation. ChatGPT prepares research, family plans, lessons, feedback and meeting scripts; Nexus shows progress, saves the results and offers undo. The phone does not ask for a server address, username or password.
 
 Share/export a native MemoMind meeting result to Nexus to remember it and connect follow-ups. Recording and native AI stay with MemoMind. Prepared scripts can be copied/shared to the official teleprompter workflow; automatic glasses delivery is not claimed.
 
-Today retains geography-aware prayer and adds sourced offline duaa/dhikr. Detailed management is available through the server dashboard.
+Today brings forward learning and project continuation alongside geography-aware prayer and sourced remembrance. Worship includes the full offline Quran, bookmarks and recall practice. Learning includes quizzes, spaced repetition, math/code and listening. Reports and detailed controls stay secondary. Background companion work follows Android scheduling, network and battery limits. See ../server/docs/FEATURE_COVERAGE.md for the restored scope and boundaries.
 
 ## Develop and build
 
@@ -25,7 +25,7 @@ npm test -- --runInBand
 powershell -NoProfile -File scripts/Build-AndroidRelease.ps1
 ```
 
-The signed output is artifacts/Nexus-Life-AI-1.1.apk, version code 2, using the existing private key in .local/signing. Preserve that key for future updates. The optional one-use personal enrollment ticket is provisioned by ../server/scripts/provision-personal-device.mjs into ignored .local/personal-device.json; debug builds do not embed it.
+The signed output is artifacts/Nexus-Life-AI-1.2.apk, version code 3, using the existing private key in .local/signing. Preserve that key for future updates. The optional one-use personal enrollment ticket is provisioned by ../server/scripts/provision-personal-device.mjs into ignored .local/personal-device.json; debug builds do not embed it.
 
 Existing authenticated installations register a Keystore public key automatically and renew by signed challenge. Fresh private installs use the one-use ticket. Dashboard Settings can issue a replacement pairing link, without entering server credentials on the phone.
 

@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, Linking } from 'react-native';
+import { View, Text, Pressable, Linking, Alert } from 'react-native';
+import { collection } from './Supplications';
+import { request } from './services';
+import { sendCompanion } from './companion';
+import { WorshipGoals } from './WorshipGoals';
 import { cached, saveCache } from './native';
 import {
   Page,
@@ -10,6 +14,7 @@ import {
   Button,
   useColors,
   useT,
+  Select,
 } from './ui';
 
 export const supplications = [
@@ -73,11 +78,12 @@ export function DuaaCard({ onOpen }: { onOpen: () => void }) {
     </Card>
   );
 }
-export function WorshipScreen() {
+export function WorshipScreen({ navigation }: any) {
   const c = useColors(),
     t = useT(),
     [count, setCount] = useState(0),
-    [loaded, setLoaded] = useState(false);
+    [loaded, setLoaded] = useState(false),
+    [category, setCategory] = useState('Morning');
   useEffect(() => {
     cached<number>('dhikr-counter').then(n => {
       setCount(Math.min(100, n ?? 0));
@@ -159,30 +165,97 @@ export function WorshipScreen() {
           onPress={() => Linking.openURL('https://sunnah.com/muslim:597a')}
         />
       </Card>
-      {supplications.map(v => (
-        <Card key={v.reference}>
-          <Title>{v.title}</Title>
-          <Text
-            selectable
-            style={{
-              fontSize: 25,
-              lineHeight: 43,
-              color: c.text,
-              textAlign: 'right',
-              writingDirection: 'rtl',
-              marginVertical: 16,
-            }}
-          >
-            {v.arabic}
-          </Text>
-          <Body>{v.meaning}</Body>
-          <Button
-            title={`${v.reference} ↗`}
-            secondary
-            onPress={() => Linking.openURL(v.url)}
-          />
-        </Card>
-      ))}
+      <Button
+        title={t('Continue Quran reading', 'تابع قراءة القرآن')}
+        onPress={() => navigation.navigate('Quran')}
+      />
+      <WorshipGoals navigation={navigation} />
+      <Button
+        secondary
+        title={t('Morning & evening reminders', 'تذكير أذكار الصباح والمساء')}
+        onPress={() =>
+          request('/worship/routines', { preset: 'daily' })
+            .then(() =>
+              Alert.alert(
+                'Nexus',
+                t(
+                  'Reminders now follow Fajr and Maghrib at your prayer location. Manage or pause them in Reminders.',
+                  'تتبع التذكيرات الآن الفجر والمغرب في موقع الصلاة. يمكنك إيقافها من التذكيرات.',
+                ),
+              ),
+            )
+            .catch(e => Alert.alert('Nexus', e.message))
+        }
+      />
+      <Button
+        secondary
+        title={t('Friday routine', 'روتين الجمعة')}
+        onPress={() =>
+          request('/worship/routines', { preset: 'friday' })
+            .then(() =>
+              Alert.alert(
+                'Nexus',
+                t(
+                  'Friday reading and preparation reminders saved. Your mosque’s Jumuah time remains separate from calculated Dhuhr.',
+                  'حُفظت تذكيرات القراءة والاستعداد للجمعة. وقت جمعة المسجد مستقل عن الظهر المحسوب.',
+                ),
+              ),
+            )
+            .catch(e => Alert.alert('Nexus', e.message))
+        }
+      />
+      <Button
+        secondary
+        title={t('Prepare my Ramadan & Quran plan', 'جهز خطة رمضان والقرآن')}
+        onPress={async () => {
+          try {
+            await sendCompanion(
+              'Prepare a personal Ramadan and Quran plan. Gather my prayer location, existing worship goals and available time. Verify dates for my location or ask which local announcement I follow. Use date-bounded prayer-relative reminders for suhoor and iftar only after dates are confirmed; never claim calculated dates prove a local moon sighting.',
+            );
+            navigation.navigate('Main', { screen: 'Companion' });
+          } catch (e: any) {
+            Alert.alert('Nexus', e.message);
+          }
+        }}
+      />
+      <Select
+        label={t('A remembrance for this moment', 'ذكر لهذه اللحظة')}
+        value={category}
+        onChange={setCategory}
+        options={[...new Set(collection.map(v => v.category))].map(v => ({
+          label: v,
+          value: v,
+        }))}
+      />
+      {collection
+        .filter(v => v.category === category)
+        .map(v => (
+          <Card key={v.reference}>
+            <Title>{v.title}</Title>
+            <Text
+              selectable
+              style={{
+                fontSize: 25,
+                lineHeight: 43,
+                color: c.text,
+                textAlign: 'right',
+                writingDirection: 'rtl',
+                marginVertical: 16,
+              }}
+            >
+              {v.arabic}
+            </Text>
+            <Body>{v.meaning}</Body>
+            <Body muted style={{ fontSize: 12, marginTop: 10 }}>
+              {v.note}
+            </Body>
+            <Button
+              title={`${v.reference} ↗`}
+              secondary
+              onPress={() => Linking.openURL(v.url)}
+            />
+          </Card>
+        ))}
       <Body muted style={{ fontSize: 12 }}>
         {t(
           'Arabic from the cited sources. English meanings are brief paraphrases. This collection and your counter work offline.',

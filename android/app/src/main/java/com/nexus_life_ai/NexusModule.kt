@@ -93,6 +93,29 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun consumeShare(p:Promise)=run(p){readShared(ctx.currentActivity?.intent)}
  @ReactMethod fun pickTranscript(p:Promise){if(picker!=null){p.reject("BUSY","A file picker is already open");return};val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open the app to choose a file");return};picker=p;activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/*").addCategory(Intent.CATEGORY_OPENABLE),4812)}
  private var dictation:Promise?=null
+ private var audioPicker:Promise?=null
+ private var audioRecord:String?=null
+ @ReactMethod fun attachMeetingAudio(id:String,p:Promise){
+  if(!id.matches(Regex("[0-9a-f-]{36}"))){p.reject("MEETING","Choose a saved meeting");return}
+  if(audioPicker!=null){p.reject("BUSY","A file picker is already open");return}
+  val activity=ctx.currentActivity?:run{p.reject("NO_ACTIVITY","Open the meeting first");return}
+  audioPicker=p;audioRecord=id
+  try{activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*").addCategory(Intent.CATEGORY_OPENABLE),4814)}catch(e:Exception){audioPicker=null;audioRecord=null;p.reject("AUDIO_PICKER","Audio files could not be opened")}
+ }
+ private fun uploadAudio(uri:Uri,id:String):String{
+  var name="meeting-audio";ctx.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())name=it.getString(0)}
+  val mime=ctx.contentResolver.getType(uri)?:"audio/mpeg"
+  val bytes=ctx.contentResolver.openInputStream(uri)?.use{input->val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(16384);while(out.size()<=52428800){val n=input.read(buffer,0,minOf(buffer.size,52428801-out.size()));if(n<0)break;out.write(buffer,0,n)};require(out.size() in 1..52428800){"Choose audio no larger than 50 MB"};out.toByteArray()}?:throw IllegalStateException("Audio file cannot be read")
+  var session=JSONObject(store.secureGet("nexus_session")?:throw IllegalStateException("Reconnect to Nexus first"))
+  for(attempt in 0..1){
+   val url=URL(session.getString("baseUrl")+"/api/meetings/$id/audio");require(url.protocol=="https"||(BuildConfig.DEBUG&&url.protocol=="http"))
+   val conn=url.openConnection() as HttpURLConnection
+   conn.instanceFollowRedirects=false;conn.connectTimeout=15000;conn.readTimeout=120000;conn.requestMethod="POST";conn.doOutput=true;conn.setFixedLengthStreamingMode(bytes.size)
+   conn.setRequestProperty("Authorization","Bearer "+session.getString("token"));conn.setRequestProperty("X-Nexus-Client","android");conn.setRequestProperty("Content-Type",mime);conn.setRequestProperty("X-File-Name",java.net.URLEncoder.encode(name,"UTF-8").replace("+","%20"))
+   try{conn.outputStream.use{it.write(bytes)};if(conn.responseCode==401&&attempt==0){session=JSONObject(PersonalDevice(ctx,store).connect());continue};check(conn.responseCode in 200..299){"Audio could not be saved. Your original file is unchanged."};return conn.inputStream.bufferedReader().use{it.readText()}}finally{conn.disconnect()}
+  }
+  throw IllegalStateException("Reconnect to Nexus and try again")
+ }
  @ReactMethod fun dictate(language:String,p:Promise){
   if(dictation!=null){p.reject("BUSY","A voice request is already open");return}
   val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open Nexus to speak a request");return}
@@ -100,10 +123,25 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   try{activity.startActivityForResult(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,language).putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Tell Nexus what you need"),4813)}catch(_:android.content.ActivityNotFoundException){dictation=null;p.reject("VOICE_UNAVAILABLE","Voice input is not installed. You can use your keyboard microphone or type your request.")}
  }
  override fun onActivityResult(activity:Activity,requestCode:Int,resultCode:Int,data:Intent?){
+  if(requestCode==4814){val p=audioPicker;val id=audioRecord;audioPicker=null;audioRecord=null;if(p==null)return;if(resultCode!=Activity.RESULT_OK||data?.data==null||id==null){p.resolve(null);return};run(p){uploadAudio(data.data!!,id)};return}
   if(requestCode==4813){val p=dictation;dictation=null;p?.resolve(if(resultCode==Activity.RESULT_OK)data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.take(12000) else null);return}
   if(requestCode!=4812)return;val p=picker?:return;picker=null;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(null);return};run(p){JSONObject().put("title","Imported transcript").put("filename","selected-transcript.txt").put("text",readText(data.data!!)).toString()}}
  override fun onNewIntent(intent:Intent){ctx.currentActivity?.intent=intent;try{readShared(intent)?.let{emit("NexusSharedText",it)}}catch(_:Exception){emit("NexusShareError","Unable to import this file. Choose a UTF-8 text transcript smaller than 500 KB.")}}
- @ReactMethod fun speak(text:String,language:String,p:Promise){require(text.length<=12000);Handler(Looper.getMainLooper()).post{tts?.stop();tts?.shutdown();tts=TextToSpeech(ctx){status->if(status==TextToSpeech.SUCCESS){val result=tts?.setLanguage(Locale.forLanguageTag(language));if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED)p.reject("VOICE_UNAVAILABLE","This language voice is not installed")else{tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"nexus-answer");p.resolve(true)}}else p.reject("VOICE_UNAVAILABLE","Android text-to-speech is unavailable")}}}
+ @ReactMethod fun speak(text:String,language:String,p:Promise){
+  if(text.length>60000){p.reject("TEXT_TOO_LONG","Choose a shorter section to listen to");return}
+  Handler(Looper.getMainLooper()).post{tts?.stop();tts?.shutdown();tts=TextToSpeech(ctx){status->
+   if(status!=TextToSpeech.SUCCESS){p.reject("VOICE_UNAVAILABLE","Android text-to-speech is unavailable")}else{
+    val result=tts?.setLanguage(Locale.forLanguageTag(language))
+    if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED)p.reject("VOICE_UNAVAILABLE","This language voice is not installed")else{
+     val chunks=text.chunked(minOf(3000,TextToSpeech.getMaxSpeechInputLength()-1))
+     var failed=false
+     chunks.forEachIndexed{index,part->if(tts?.speak(part,if(index==0)TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,null,"nexus-answer-$index")==TextToSpeech.ERROR)failed=true}
+     if(failed)p.reject("VOICE_UNAVAILABLE","Android could not read this text")else p.resolve(true)
+    }
+   }
+  }}
+ }
+ @ReactMethod fun stopSpeech(p:Promise){Handler(Looper.getMainLooper()).post{tts?.stop();p.resolve(true)}}
  @ReactMethod fun stopSpeaking(){tts?.stop()}
  @ReactMethod fun chatAccounts(p:Promise)=run(p){chat.list().toString()}
  @ReactMethod fun chatAuthorize(clientId:String?,p:Promise)=run(p){chat.authorize(clientId).toString()}

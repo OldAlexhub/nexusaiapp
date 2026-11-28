@@ -496,6 +496,46 @@ export function SettingsScreen({ navigation }: any) {
           <Title>
             {t('Additional AI context permissions', 'صلاحيات سياق إضافية')}
           </Title>
+          {[
+            [
+              'proactiveBriefing',
+              t('Prepare my daily briefing', 'جهز ملخص يومي'),
+            ],
+            [
+              'autoOrganizeImports',
+              t(
+                'Connect shared meeting results automatically',
+                'اربط نتائج الاجتماعات المشتركة تلقائياً',
+              ),
+            ],
+            [
+              'backgroundCompanion',
+              t(
+                'Let my companion work in the background',
+                'اسمح لرفيقي بالعمل في الخلفية',
+              ),
+            ],
+          ].map(([key, label]) => (
+            <View
+              key={key}
+              style={[
+                styles.row,
+                { justifyContent: 'space-between', marginVertical: 12 },
+              ]}
+            >
+              <Body style={{ flex: 1 }}>{label}</Body>
+              <Switch
+                value={form[key] !== false}
+                onValueChange={value => setForm({ ...form, [key]: value })}
+              />
+            </View>
+          ))}
+          <Body muted>
+            {t(
+              'Android schedules background checks when network and battery allow. No microphone or continuous listening is used.',
+              'يجدول أندرويد العمل عند توفر الشبكة والبطارية. لا يستخدم الميكروفون أو الاستماع المستمر.',
+            )}
+          </Body>
           <Body muted style={{ marginBottom: 18 }}>
             {t(
               'For additional background context, both a classification and module must be checked. Restricted records are never included automatically.',

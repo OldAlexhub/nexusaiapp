@@ -63,6 +63,9 @@ import { DuaaCard, WorshipScreen } from './Worship';
 import { SettingsScreen, SyncScreen } from './Settings';
 import { RemindersScreen } from './Reminders';
 import { ReportsScreen } from './Reports';
+import { LearningScreen, ReviewScreen } from './Learning';
+import { ReadyForYou } from './ReadyForYou';
+import { QuranScreen } from './Quran';
 import { resumeCompanion, sendCompanion, useCompanion } from './companion';
 import { queueMeeting, pendingMeetings } from './meetingInbox';
 const client = new QueryClient({
@@ -323,6 +326,7 @@ function TodayScreen({ navigation: nav }: any) {
         />
       </Card>
       <DuaaCard onOpen={() => nav.navigate('Worship')} />
+      <ReadyForYou navigation={nav} />
       <Button
         title={t(
           'Help me plan the rest of today',
@@ -562,6 +566,9 @@ function Root() {
           />
           <Stack.Screen name="Reminders" component={RemindersScreen} />
           <Stack.Screen name="Reports" component={ReportsScreen} />
+          <Stack.Screen name="Learning" component={LearningScreen} />
+          <Stack.Screen name="Review" component={ReviewScreen} />
+          <Stack.Screen name="Quran" component={QuranScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </>

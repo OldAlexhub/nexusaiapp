@@ -27,6 +27,9 @@ import {
   useT,
 } from './ui';
 import { Reading } from './Reading';
+import { RecordActions } from './RecordActions';
+import { LessonPractice, LessonVisual } from './Learning';
+import { MeetingAudio } from './MeetingAudio';
 import { queueMeeting, pendingMeetings, removeMeeting } from './meetingInbox';
 
 export function SavedScreen({ navigation }: any) {
@@ -124,6 +127,8 @@ export function SavedScreen({ navigation }: any) {
           ['academy', t('Learning', 'التعلم')],
           ['family', t('Family', 'العائلة')],
           ['memory', t('Memory', 'الذاكرة')],
+          ['projects', t('Projects', 'المشاريع')],
+          ['worship', t('Worship', 'العبادة')],
         ].map(([id, label]) => (
           <Pressable
             key={id}
@@ -413,10 +418,12 @@ export function SavedDetailScreen({ route, navigation }: any) {
       )}
       {r.kind === 'lesson' && (
         <>
+          <LessonVisual visual={r.data.visual} />
           {section(t('The idea', 'الفكرة'), r.data.intuition)}
           {section(t('Work through it', 'تعلم خطوة بخطوة'), r.data.derivation)}
           {section(t('Examples', 'أمثلة'), r.data.examples)}
           {section(t('Try it yourself', 'جرب بنفسك'), r.data.questions)}
+          <LessonPractice record={r} ask={ask} />
           <Card>
             <Input
               label={t('Your answer or question', 'إجابتك أو سؤالك')}
@@ -484,6 +491,12 @@ export function SavedDetailScreen({ route, navigation }: any) {
       {section(t('Next step', 'الخطوة التالية'), r.data.nextAction)}
       {section(t('Feedback', 'الملاحظات'), r.data.feedback)}
       {section(t('Sources', 'المصادر'), r.data.references)}
+      {section(t('Decisions', 'القرارات'), r.data.decisions)}
+      {section(t('Blockers', 'العوائق'), r.data.blockers)}
+      {section(t('Architecture', 'البنية'), r.data.architecture)}
+      {section(t('Preferences', 'التفضيلات'), r.data.preferences)}
+      <RecordActions record={r} navigation={navigation} ask={ask} />
+      {r.kind === 'meeting' && <MeetingAudio id={r.id} />}
       {!!children.data?.items?.length && (
         <View style={{ marginTop: 18 }}>
           <Title>{t('Connected to this', 'متصل بهذا')}</Title>

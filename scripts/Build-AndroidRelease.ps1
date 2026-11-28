@@ -30,10 +30,17 @@ try {
   }
   Push-Location (Join-Path $appRoot 'android')
   try {
-    & .\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=$Architectures" --console=plain -q
-    if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+    # Windows PowerShell treats compiler warnings on stderr as ErrorRecords when redirected.
+    # Judge the native build by its exit code, while retaining all diagnostic output.
+    $buildPreference = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = 'Continue'
+      & .\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=$Architectures" --console=plain -q
+      $buildExitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $buildPreference }
+    if ($buildExitCode -ne 0) { throw "Release build failed ($buildExitCode)." }
   } finally { Pop-Location }
-  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.1.apk'
+  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.2.apk'
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
   Write-Output "Signed personal release: $output"
