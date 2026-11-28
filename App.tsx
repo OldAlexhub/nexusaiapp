@@ -94,7 +94,7 @@ function Login() {
         throw new Error('Use the HTTPS address of your Nexus installation.');
       const response = await request(
         '/auth/login',
-        { email, password, deviceName: 'Android phone' },
+        { identifier: email, password, deviceName: 'Android phone' },
         'POST',
         { baseUrl: url, token: '', ownerId: '', name: '' },
       );
@@ -160,10 +160,10 @@ function Login() {
         placeholder={NEXUS_BASE_URL}
       />
       <Input
-        label="Email"
+        label="Username or email"
         value={email}
         onChangeText={setEmail}
-        keyboardType="email-address"
+        keyboardType="default"
       />
       <Input
         label="Password"
