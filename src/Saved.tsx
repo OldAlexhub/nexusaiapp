@@ -30,6 +30,7 @@ import { Reading } from './Reading';
 import { RecordActions } from './RecordActions';
 import { LessonPractice, LessonVisual } from './Learning';
 import { MeetingAudio } from './MeetingAudio';
+import { GlassesButton } from './Glasses';
 import { queueMeeting, pendingMeetings, removeMeeting } from './meetingInbox';
 
 export function SavedScreen({ navigation }: any) {
@@ -495,6 +496,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
       {section(t('Blockers', 'العوائق'), r.data.blockers)}
       {section(t('Architecture', 'البنية'), r.data.architecture)}
       {section(t('Preferences', 'التفضيلات'), r.data.preferences)}
+      {r.classification !== 'restricted' && <GlassesButton recordId={r.id} />}
       <RecordActions record={r} navigation={navigation} ask={ask} />
       {r.kind === 'meeting' && <MeetingAudio id={r.id} />}
       {!!children.data?.items?.length && (

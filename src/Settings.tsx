@@ -338,6 +338,7 @@ export function SettingsScreen({ navigation }: any) {
       </Card>
       <Card>
         <Title>{t('MemoMind & reminders', 'MemoMind والتذكيرات')}</Title>
+        <Button title={t('Glasses companion', 'رفيق النظارة')} onPress={() => navigation.navigate('Glasses')} />
         <Body muted>
           {t(
             'Pair and manage your glasses in the official MemoMind app. Enable Nexus notification forwarding there.',
@@ -345,12 +346,6 @@ export function SettingsScreen({ navigation }: any) {
           )}
         </Body>
         <View style={{ marginVertical: 15, gap: 8 }}>
-          <Tag
-            text={t(
-              'Glasses connection: unverified',
-              'اتصال النظارة: غير متحقق',
-            )}
-          />
           <Tag
             text={
               status.data?.notifications

@@ -66,6 +66,7 @@ import { ReportsScreen } from './Reports';
 import { LearningScreen, ReviewScreen } from './Learning';
 import { ReadyForYou } from './ReadyForYou';
 import { QuranScreen } from './Quran';
+import { GlassesScreen } from './Glasses';
 import { resumeCompanion, sendCompanion, useCompanion } from './companion';
 import { queueMeeting, pendingMeetings } from './meetingInbox';
 const client = new QueryClient({
@@ -559,6 +560,7 @@ function Root() {
             options={{ title: 'Duaa & dhikr' }}
           />
           <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="Glasses" component={GlassesScreen} />
           <Stack.Screen
             name="Sync"
             component={SyncScreen}

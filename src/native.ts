@@ -1,6 +1,9 @@
 import { NativeModules, NativeEventEmitter } from 'react-native';
 export const Native = NativeModules.NexusNative as {
   uuid(): Promise<string>;
+  glassesSession(enabled: boolean): Promise<boolean>;
+  glassesSessionStatus(): Promise<string>;
+  openMemoMind(): Promise<boolean>;
   getSession(): Promise<string | null>;
   connectPersonal(token: string | null): Promise<string>;
   copyText(text: string): Promise<boolean>;

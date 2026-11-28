@@ -1,12 +1,547 @@
 import { createGMPlugin } from './vendor/gm-plugin-web-sdk.esm.js';
-const gm=createGMPlugin();
-const field=document.querySelector('#briefing'),show=document.querySelector('#show'),close=document.querySelector('#close'),status=document.querySelector('#status');
-let active=false,busy=false,generation=0,ended=false;
-function controls(){show.disabled=!active||busy||!field.value.trim();close.disabled=!active||busy;}
-field.addEventListener('input',()=>{document.querySelector('#counter').textContent=`${Array.from(field.value).length} / 160 characters`;controls();});
-async function perform(action){const current=generation;busy=true;controls();try{await action();if(current!==generation)return;}catch(e){if(current===generation)status.textContent=`${e.code||'Unavailable'}: ${e.message||'Check your glasses connection and display permission, then retry.'}`;}finally{if(current===generation){busy=false;controls();}}}
-show.addEventListener('click',()=>perform(async()=>{const current=generation;await gm.runtime.getCapabilities();await gm.display.createPage();if(current!==generation)return;await gm.display.updateText({id:1,x:24,y:28,width:552,height:270,border:0,radius:0,text:Array.from(field.value.trim()).slice(0,160).join('')});if(current===generation)status.textContent='Display command accepted. Check your glasses to confirm the briefing.';}));
-close.addEventListener('click',()=>perform(async()=>{await gm.display.closePage();status.textContent='Briefing closed.';}));
-gm.on('runtime.lifecycleChanged',({state})=>{generation++;busy=false;active=state==='running'&&!ended;controls();if(!active)status.textContent='Briefing paused. Return to MemoMind to continue.';});
-window.addEventListener('pagehide',()=>{ended=true;active=false;generation++;field.value='';controls();gm.close();});
-try{await gm.ready();await gm.runtime.getCapabilities();active=true;status.textContent='Ready. Paste a short briefing, then show it on your glasses.';controls();}catch(e){status.textContent=`${e.code||'Unavailable'}: ${e.message||'Open this plugin inside MemoMind or Studio.'}`;}
+import {
+  pagesFor,
+  drawCard,
+  grayTiles,
+  literalLz4,
+  base64,
+} from './display.js';
+const gm = createGMPlugin({ timeoutMs: 20000 }),
+  $ = id => document.getElementById(id),
+  canvas = $('screen');
+const BASE = 'https://nexuslife.server.oldalexhub.com/wearable/v1',
+  KEY = 'nexus.connection.v1',
+  OUTBOX = 'nexus.actions.v1';
+let token = '',
+  linked = false,
+  running = false,
+  connected = false,
+  closed = false,
+  generation = 0,
+  subscription = null,
+  timer = null,
+  frame = 0,
+  displayOpen = false,
+  displayAccepted = false,
+  lastFrame = '';
+let cards = [],
+  index = 0,
+  page = 0,
+  reveal = false,
+  menu = false,
+  choice = 0,
+  queue = [],
+  sending = false,
+  renderChain = Promise.resolve(),
+  requests = new Set(),
+  refreshing = false,
+  starting = false;
+const current = () => cards[index];
+const status = text => {
+  $('status').textContent = text;
+};
+function tokenValue() {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return base64(b).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function api(path, body) {
+  const ctrl = new AbortController(),
+    timeout = setTimeout(() => ctrl.abort(), 18000);
+  requests.add(ctrl);
+  try {
+    const r = await fetch(BASE + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      const e = new Error(data.message || 'Nexus is unavailable');
+      e.status = r.status;
+      throw e;
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+    requests.delete(ctrl);
+  }
+}
+function options() {
+  const c = current();
+  return [
+    ...(c?.answer
+      ? [
+          {
+            label: reveal ? 'Show question' : 'Reveal answer',
+            run: () => {
+              reveal = !reveal;
+              page = 0;
+              menu = false;
+              render();
+            },
+          },
+          ...(reveal
+            ? [
+                { label: 'Again', run: () => action('review_again') },
+                { label: 'Remembered', run: () => action('review_easy') },
+              ]
+            : []),
+        ]
+      : []),
+    {
+      label: 'Ask for the next step',
+      run: () =>
+        ask(
+          `Use my saved context to explain the next useful step for ${
+            c?.title ?? 'today'
+          }. Keep the answer concise for my glasses.`,
+          c?.id,
+        ),
+    },
+    { label: 'Dismiss this card', run: () => action('dismiss') },
+    {
+      label: 'Back to card',
+      run: () => {
+        menu = false;
+        render();
+      },
+    },
+    { label: 'Close display', run: closeDisplay },
+  ];
+}
+function render() {
+  const c = current();
+  if (!c) return;
+  const opts = options();
+  choice = Math.min(choice, opts.length - 1);
+  const start = Math.floor(choice / 5) * 5;
+  const view = menu
+    ? {
+        title: 'Choose an action',
+        text: opts
+          .slice(start, start + 5)
+          .map((o, i) => `${i + start === choice ? '› ' : '  '}${o.label}`)
+          .join('\n'),
+        module: 'controls',
+      }
+    : c;
+  const pages = pagesFor(canvas, view, reveal && !menu);
+  page = Math.min(page, pages.length - 1);
+  drawCard(
+    canvas,
+    view,
+    pages,
+    menu ? 0 : page,
+    menu ? 'TAP: CHOOSE · DOUBLE TAP: CONFIRM' : undefined,
+  );
+  $('position').textContent = `${index + 1} of ${cards.length} · ${c.title}${
+    c.source ? ' · ' + c.source : ''
+  }`;
+  $('action-list').hidden = !menu;
+  $('action-list').replaceChildren(
+    ...opts.map((o, i) => {
+      const b = document.createElement('button');
+      b.textContent = o.label;
+      b.className = 'secondary';
+      b.setAttribute('aria-current', String(choice === i));
+      b.onclick = () => guard(o.run);
+      return b;
+    }),
+  );
+  if (!running || !connected || closed) return;
+  const signature = JSON.stringify([
+    view.title,
+    pages,
+    menu ? 0 : page,
+    menu,
+    choice,
+  ]);
+  if (signature === lastFrame && displayOpen) return;
+  const revision = generation,
+    tiles = grayTiles(canvas);
+  displayAccepted = false;
+  renderChain = renderChain
+    .catch(() => {})
+    .then(async () => {
+      if (revision !== generation || !running || !connected || closed) return;
+      if (!displayOpen) {
+        await gm.display.createPage();
+        if (revision !== generation) return;
+        displayOpen = true;
+      }
+      const frameId = ++frame;
+      await gm.display.beginFrame({ frameId, tileCount: tiles.length });
+      for (let tileIndex = 0; tileIndex < tiles.length; tileIndex++) {
+        if (revision !== generation || !running || closed) return;
+        const { bytes, ...tile } = tiles[tileIndex];
+        await gm.display.updateFrameImageLz4({
+          ...tile,
+          frameId,
+          tileIndex,
+          decodedSize: bytes.length,
+          dataBase64: base64(literalLz4(bytes)),
+        });
+      }
+      if (revision !== generation) return;
+      displayAccepted = true;
+      lastFrame = signature;
+      status('Glasses display command accepted.');
+    })
+    .catch(e => {
+      if (revision !== generation || !running) return;
+      displayOpen = false;
+      status(e.message || 'Reconnect your glasses in MemoMind.');
+    });
+}
+function next() {
+  if (menu) {
+    choice = (choice + 1) % options().length;
+    render();
+    return;
+  }
+  const c = current();
+  if (!c) return;
+  const pages = pagesFor(canvas, c, reveal);
+  if (page + 1 < pages.length) page++;
+  else {
+    index = (index + 1) % cards.length;
+    page = 0;
+    reveal = false;
+  }
+  render();
+}
+function previous() {
+  if (!cards.length) return;
+  menu = false;
+  if (page > 0) page--;
+  else {
+    index = (index - 1 + cards.length) % cards.length;
+    page = 0;
+    reveal = false;
+  }
+  render();
+}
+async function action(kind) {
+  if (!current()) return;
+  await enqueue({
+    id: crypto.randomUUID(),
+    action: kind,
+    cardId: current().id,
+  });
+  menu = false;
+  await refresh();
+}
+async function ask(prompt, cardId = 'request') {
+  await enqueue({ id: crypto.randomUUID(), action: 'ask', cardId, prompt });
+  $('request').value = '';
+  menu = false;
+  status('Request saved. ChatGPT on your phone will prepare the response.');
+  await refresh();
+}
+function showOutbox() {
+  $('outbox').hidden = !queue.length;
+  $('outbox-list').replaceChildren(
+    ...queue.map(item => {
+      const row = document.createElement('div'),
+        label = document.createElement('p');
+      label.textContent =
+        (item.prompt ?? item.action.replaceAll('_', ' ')) +
+        ' — ' +
+        (item._error ?? 'Saved; waiting to send.');
+      row.append(label);
+      if (item._error) {
+        const remove = document.createElement('button');
+        remove.className = 'secondary';
+        remove.textContent = 'Remove this unsent action';
+        remove.onclick = () =>
+          guard(async () => {
+            queue = queue.filter(q => q.id !== item.id);
+            await gm.storage.set(OUTBOX, queue);
+            showOutbox();
+          });
+        row.append(remove);
+      }
+      return row;
+    }),
+  );
+}
+async function enqueue(value) {
+  if (queue.length >= 100)
+    throw Error('Review your saved actions before adding more.');
+  queue.push(value);
+  await gm.storage.set(OUTBOX, queue);
+  showOutbox();
+  await flush();
+}
+async function flush() {
+  if (sending || !running || !linked) return;
+  sending = true;
+  try {
+    for (const item of [...queue]) {
+      if (!running) break;
+      if (item._error) continue;
+      const { _error, ...payload } = item;
+      try {
+        await api('/actions', payload);
+      } catch (e) {
+        if ([404, 409, 422].includes(e.status)) {
+          item._error = e.message;
+          await gm.storage.set(OUTBOX, queue);
+          showOutbox();
+          continue;
+        }
+        throw e;
+      }
+      queue = queue.filter(q => q.id !== item.id);
+      await gm.storage.set(OUTBOX, queue);
+      showOutbox();
+    }
+  } finally {
+    sending = false;
+  }
+}
+async function heartbeat() {
+  if (!linked) return;
+  await api('/heartbeat', {
+    lifecycle: 'running',
+    connected,
+    displayAccepted,
+    cardId: current()?.id ?? null,
+    version: '1.3.0',
+    error: null,
+  });
+}
+async function refresh() {
+  if (!running || !linked || refreshing === generation) return;
+  const rev = generation;
+  refreshing = rev;
+  try {
+    await flush();
+    const feed = await api('/feed');
+    if (rev !== generation || !running) return;
+    const prior = current()?.id;
+    cards = feed.cards ?? [];
+    let found = cards.findIndex(c => c.id === prior);
+    // A waiting request becomes its own response without an extra tap.
+    if (found < 0 && prior?.startsWith('reply:'))
+      found = cards.findIndex(c =>
+        c.id.startsWith(prior.split(':').slice(0, 2).join(':') + ':'),
+      );
+    index = Math.max(0, found);
+    if (current()?.id !== prior) {
+      page = 0;
+      reveal = false;
+      menu = false;
+    }
+    if (!cards.length)
+      cards = [
+        {
+          id: 'clear',
+          title: 'All caught up',
+          text: 'Your next useful update will appear here.',
+          module: 'assistant',
+        },
+      ];
+    render();
+    await renderChain;
+    await heartbeat();
+  } catch (e) {
+    if (rev === generation) {
+      status(
+        e.status === 401
+          ? 'Reconnect this plugin from Nexus on your phone.'
+          : 'Nexus is unavailable. Retry when connected; unfinished actions are saved.',
+      );
+      $('retry').hidden = false;
+    }
+  } finally {
+    if (refreshing === rev) refreshing = false;
+  }
+}
+async function poll() {
+  clearTimeout(timer);
+  if (!running) return;
+  const rev = generation;
+  try {
+    if (!linked) {
+      const s = await api('/status');
+      linked = s.linked;
+      if (linked) {
+        $('pairing').hidden = true;
+        $('companion').hidden = false;
+        await refresh();
+      }
+    } else await refresh();
+  } catch (e) {
+    if (rev === generation) {
+      status(e.message || 'Waiting for Nexus.');
+      $('retry').hidden = false;
+    }
+  }
+  if (running && rev === generation)
+    timer = setTimeout(poll, linked ? 30000 : 3000);
+}
+async function connection() {
+  const info = await gm.device.getInfo();
+  connected = info.connected === true;
+  if (!connected)
+    status('Nexus is ready. Connect your glasses in MemoMind to display it.');
+}
+async function start() {
+  if (starting) return;
+  starting = true;
+  try {
+    $('retry').hidden = true;
+    await gm.ready();
+    const capabilities = await gm.runtime.getCapabilities();
+    const required = [
+      'storage.get',
+      'storage.set',
+      'display.createPage',
+      'display.beginFrame',
+      'display.updateFrameImageLz4',
+      'device.getInfo',
+      'device.subscribeEvents',
+    ];
+    if (!required.every(method => capabilities.methods?.includes(method)))
+      throw new Error(
+        'This MemoMind runtime needs the matching Bridge 2.0 toolkit and display permissions.',
+      );
+    const life = await gm.runtime.getLifecycleState();
+    running = (life.state ?? life.lifecycleState) === 'running';
+    if (!running) {
+      status('Nexus will resume when MemoMind starts this plugin.');
+      return;
+    }
+    token = (await gm.storage.get(KEY)).value?.token ?? '';
+    queue = (await gm.storage.get(OUTBOX)).value ?? [];
+    showOutbox();
+    if (!token) {
+      token = tokenValue();
+      await gm.storage.set(KEY, { token });
+    }
+    let s;
+    try {
+      s = await api('/status');
+    } catch (e) {
+      if (e.status !== 401 && e.status !== 400) throw e;
+      s = { linked: false };
+      token = tokenValue();
+      await gm.storage.set(KEY, { token });
+    }
+    linked = !!s.linked;
+    if (!linked) {
+      const pairing = await api('/pair', { token });
+      $('pair-code').textContent = pairing.code?.replace(/(.{5})/, '$1–') ?? '';
+      status('Enter this code in Nexus → Settings → Glasses.');
+    }
+    $('pairing').hidden = linked;
+    $('companion').hidden = !linked;
+    await connection();
+    if (subscription)
+      await gm.device.unsubscribeEvents(subscription).catch(() => {});
+    subscription = (await gm.device.subscribeEvents(['button', 'connection']))
+      .subscriptionId;
+    await poll();
+  } finally {
+    starting = false;
+  }
+}
+async function closeDisplay() {
+  closed = true;
+  generation++;
+  displayOpen = false;
+  displayAccepted = false;
+  menu = false;
+  await renderChain.catch(() => {});
+  await gm.display.closePage();
+  $('reopen').hidden = false;
+  status('Glasses display closed. MemoMind remains in control.');
+  await heartbeat();
+  await poll();
+}
+function guard(fn) {
+  const revision = generation;
+  Promise.resolve()
+    .then(fn)
+    .catch(e => {
+      if (revision !== generation) return;
+      status(e.message || 'Please reconnect and retry.');
+      $('retry').hidden = false;
+    });
+}
+$('next').onclick = next;
+$('previous').onclick = previous;
+$('actions').onclick = () => {
+  menu = !menu;
+  choice = 0;
+  render();
+};
+$('close').onclick = () => guard(closeDisplay);
+$('reopen').onclick = () => {
+  closed = false;
+  $('reopen').hidden = true;
+  render();
+};
+$('retry').onclick = () => guard(start);
+$('ask-form').onsubmit = e => {
+  e.preventDefault();
+  const prompt = $('request').value.trim();
+  if (prompt) guard(() => ask(prompt));
+};
+document
+  .querySelectorAll('[data-prompt]')
+  .forEach(b => (b.onclick = () => guard(() => ask(b.dataset.prompt))));
+gm.device.onButton(({ action }) => {
+  if (!running || closed) return;
+  if (action === 'single') next();
+  else if (action === 'double') {
+    if (menu) guard(options()[choice].run);
+    else {
+      menu = true;
+      choice = 0;
+      render();
+    }
+  } else if (action === 'long') guard(closeDisplay);
+});
+gm.device.onConnection(({ connected: value }) => {
+  connected = value === true;
+  displayOpen = false;
+  displayAccepted = false;
+  generation++;
+  clearTimeout(timer);
+  if (!connected) status('Glasses disconnected. Your place is kept.');
+  guard(poll);
+});
+gm.on('runtime.lifecycleChanged', ({ state }) => {
+  generation++;
+  running = state === 'running';
+  displayOpen = false;
+  displayAccepted = false;
+  clearTimeout(timer);
+  for (const r of requests) r.abort();
+  if (running && !starting)
+    guard(async () => {
+      await connection();
+      await poll();
+    });
+  else if (!running)
+    status(
+      'Paused by MemoMind. Your work will resume when this plugin returns.',
+    );
+});
+window.addEventListener('pagehide', () => {
+  running = false;
+  generation++;
+  clearTimeout(timer);
+  for (const r of requests) r.abort();
+  if (subscription) gm.device.unsubscribeEvents(subscription).catch(() => {});
+  gm.close();
+});
+guard(start);

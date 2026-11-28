@@ -50,6 +50,9 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun addListener(name:String){}
  @ReactMethod fun removeListeners(count:Int){}
  @ReactMethod fun uuid(p:Promise){p.resolve(UUID.randomUUID().toString())}
+ @ReactMethod fun glassesSession(enabled:Boolean,p:Promise){try{if(enabled){check(ctx.currentActivity!=null){"Open Nexus to start a glasses session"};NexusGlassesService.start(ctx)}else NexusGlassesService.stop(ctx);p.resolve(true)}catch(e:Exception){p.reject("GLASSES_SESSION",e.message)}}
+ @ReactMethod fun glassesSessionStatus(p:Promise){p.resolve(JSONObject().put("active",NexusGlassesService.until>System.currentTimeMillis()).put("until",NexusGlassesService.until).toString())}
+ @ReactMethod fun openMemoMind(p:Promise){try{val intent=ctx.packageManager.getLaunchIntentForPackage("com.memomind.ai.aphrodite")?:throw IllegalStateException("Install the official MemoMind app first");ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));p.resolve(true)}catch(e:Exception){p.reject("MEMOMIND_UNAVAILABLE",e.message)}}
  @ReactMethod fun chooseDateTime(initial:Double,withTime:Boolean,p:Promise){Handler(Looper.getMainLooper()).post{
   val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open the app to choose a date");return@post}
   val value=Calendar.getInstance().apply{timeInMillis=if(initial>0)initial.toLong()else System.currentTimeMillis()}
@@ -69,7 +72,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun copyText(text:String,p:Promise)=run(p){require(text.length<=100000);(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Nexus briefing",text));true}
  @ReactMethod fun ensureSynced(p:Promise)=run(p){store.ensureSynced();true}
  @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
- @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
+ @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusGlassesService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
  @ReactMethod fun cacheGet(key:String,p:Promise)=run(p){store.cacheGet(key)}
  @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);true}
  @ReactMethod fun enqueue(value:String,p:Promise)=run(p){store.enqueue(value);true}
