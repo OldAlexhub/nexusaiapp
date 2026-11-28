@@ -33,7 +33,7 @@ try {
     & .\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=$Architectures" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
   } finally { Pop-Location }
-  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.0.apk'
+  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.1.apk'
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
   Write-Output "Signed personal release: $output"

@@ -29,6 +29,7 @@ export const kindLabels: Record<Kind, string> = {
   memory: "Memory",
   task: "Commitment",
   meeting: "Meeting",
+  briefing: "Meeting briefing",
   action: "Meeting action",
   decision: "Decision",
   person: "Family profile",
@@ -49,6 +50,12 @@ export const kindLabels: Record<Kind, string> = {
   issue: "Issue or blocker",
 };
 export const fields: Record<Kind, Field[]> = {
+  briefing: [
+    {key:"script",label:"Teleprompter script",type:"long"},
+    {key:"talkingPoints",label:"Talking points",type:"list"},
+    {key:"targetMinutes",label:"Speaking time (minutes)",type:"number"},
+    {key:"references",label:"Sources",type:"list"},
+  ],
   memory: [
     {
       key: "category",

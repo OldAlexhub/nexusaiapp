@@ -1,8 +1,18 @@
 # Nexus Life AI Android
 
-Personal Android companion to MemoMind One. The server is a separate sibling folder: `../server`. The default server address is **https://nexuslife.server.oldalexhub.com**.
+Personal companion to MemoMind One. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
 
-## Develop
+## Use version 1.1
+
+Update the existing installation with artifacts/Nexus-Life-AI-1.1.apk. Do not uninstall first: updating preserves ChatGPT authorization, device keys, preferences and pending work.
+
+The phone opens to Companion, with Today and Saved beside it. Tell Nexus what you need by typing or short dictation. ChatGPT prepares research, family plans, lessons, feedback and meeting scripts; Nexus shows progress, saves the results and offers undo. The phone does not ask for a server address, username or password.
+
+Share/export a native MemoMind meeting result to Nexus to remember it and connect follow-ups. Recording and native AI stay with MemoMind. Prepared scripts can be copied/shared to the official teleprompter workflow; automatic glasses delivery is not claimed.
+
+Today retains geography-aware prayer and adds sourced offline duaa/dhikr. Detailed management is available through the server dashboard.
+
+## Develop and build
 
 Use Android Studio's JDK, the Android SDK and Node.js 24 LTS.
 
@@ -10,18 +20,15 @@ Use Android Studio's JDK, the Android SDK and Node.js 24 LTS.
 npm ci
 npm start
 npm run android
-```
-
-The React Native project lives directly here: `android/`, `src/` and `App.tsx`. `shared/core/` contains local copies of the server's contracts so the Android project can build independently. Update these from the server with `npm run sync:android` when changing shared schemas.
-
-## Build a signed personal APK
-
-```powershell
+npx tsc --noEmit
+npm test -- --runInBand
 powershell -NoProfile -File scripts/Build-AndroidRelease.ps1
 ```
 
-Output: `artifacts/Nexus-Life-AI-1.0.apk`. The generated release key and credentials are private in `.local/signing/`; back them up privately and preserve them for app updates. They are excluded from Git.
+The signed output is artifacts/Nexus-Life-AI-1.1.apk, version code 2, using the existing private key in .local/signing. Preserve that key for future updates. The optional one-use personal enrollment ticket is provisioned by ../server/scripts/provision-personal-device.mjs into ignored .local/personal-device.json; debug builds do not embed it.
 
-Connect ChatGPT from Settings on the phone. Authorization, credentials and inference remain on Android. Prayer times follow opted-in geography and timezone, with manual location, calculation-method and mosque overrides. The companion preserves the official MemoMind app's pairing, recording, captions, translation and navigation workflows. The optional display-only briefing plugin lives in `memomind/`.
+Existing authenticated installations register a Keystore public key automatically and renew by signed challenge. Fresh private installs use the one-use ticket. Dashboard Settings can issue a replacement pairing link, without entering server credentials on the phone.
 
-Type check with `npx tsc --noEmit`. Server deployment and dashboard instructions are in [the server README](../server/README.md). See the server's [test report](../server/docs/TEST_REPORT.md) and [known limitations](../server/docs/KNOWN_ISSUES.md) for device validation status.
+shared/core contains the independently buildable contract copy; update it using npm run sync:android from the server after canonical schema changes. memomind contains the optional official SDK display plugin.
+
+ChatGPT authorization and inference stay on Android. AI work processes while Nexus is open; the server stores/queues work and runs schedules independently. See the server [companion guide](../server/docs/COMPANION.md), [test report](../server/docs/TEST_REPORT.md) and [known limits](../server/docs/KNOWN_ISSUES.md).

@@ -2,6 +2,9 @@ import { NativeModules, NativeEventEmitter } from 'react-native';
 export const Native = NativeModules.NexusNative as {
   uuid(): Promise<string>;
   getSession(): Promise<string | null>;
+  connectPersonal(token: string | null): Promise<string>;
+  copyText(text: string): Promise<boolean>;
+  dictate(language: string): Promise<string | null>;
   setSession(value: string): Promise<boolean>;
   signOut(): Promise<boolean>;
   ensureSynced(): Promise<boolean>;

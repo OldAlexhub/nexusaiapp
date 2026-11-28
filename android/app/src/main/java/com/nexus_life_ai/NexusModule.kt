@@ -65,6 +65,8 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   try{check(conn.responseCode==200){"Export could not be downloaded. Try JSON or Excel if an Arabic PDF font is not configured."};val folder=File(ctx.cacheDir,"exports").apply{mkdirs()};val file=File(folder,"nexus-$id.$format");conn.inputStream.use{input->file.outputStream().use{output->input.copyTo(output)}};val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file);val mime=when(format){"pdf"->"application/pdf";"xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";"csv"->"text/csv";else->"application/json"};Handler(Looper.getMainLooper()).post{ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Export Nexus report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))};true}finally{conn.disconnect()}
  }
  @ReactMethod fun getSession(p:Promise)=run(p){store.secureGet("nexus_session")}
+ @ReactMethod fun connectPersonal(token:String?,p:Promise)=run(p){PersonalDevice(ctx,store).connect(token)}
+ @ReactMethod fun copyText(text:String,p:Promise)=run(p){require(text.length<=100000);(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Nexus briefing",text));true}
  @ReactMethod fun ensureSynced(p:Promise)=run(p){store.ensureSynced();true}
  @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
  @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
@@ -90,7 +92,16 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  private fun readText(uri:Uri):String {val stream=ctx.contentResolver.openInputStream(uri)?:throw IllegalStateException("File cannot be opened");stream.use{val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(out.size()<=500000){val count=it.read(buffer,0,minOf(buffer.size,500001-out.size()));if(count<0)break;out.write(buffer,0,count)};val bytes=out.toByteArray();require(bytes.size<=500000){"Choose a text file smaller than 500 KB"};return String(bytes,Charsets.UTF_8)}}
  @ReactMethod fun consumeShare(p:Promise)=run(p){readShared(ctx.currentActivity?.intent)}
  @ReactMethod fun pickTranscript(p:Promise){if(picker!=null){p.reject("BUSY","A file picker is already open");return};val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open the app to choose a file");return};picker=p;activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("text/*").addCategory(Intent.CATEGORY_OPENABLE),4812)}
- override fun onActivityResult(activity:Activity,requestCode:Int,resultCode:Int,data:Intent?){if(requestCode!=4812)return;val p=picker?:return;picker=null;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(null);return};run(p){JSONObject().put("title","Imported transcript").put("filename","selected-transcript.txt").put("text",readText(data.data!!)).toString()}}
+ private var dictation:Promise?=null
+ @ReactMethod fun dictate(language:String,p:Promise){
+  if(dictation!=null){p.reject("BUSY","A voice request is already open");return}
+  val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open Nexus to speak a request");return}
+  dictation=p
+  try{activity.startActivityForResult(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,language).putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Tell Nexus what you need"),4813)}catch(_:android.content.ActivityNotFoundException){dictation=null;p.reject("VOICE_UNAVAILABLE","Voice input is not installed. You can use your keyboard microphone or type your request.")}
+ }
+ override fun onActivityResult(activity:Activity,requestCode:Int,resultCode:Int,data:Intent?){
+  if(requestCode==4813){val p=dictation;dictation=null;p?.resolve(if(resultCode==Activity.RESULT_OK)data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.take(12000) else null);return}
+  if(requestCode!=4812)return;val p=picker?:return;picker=null;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(null);return};run(p){JSONObject().put("title","Imported transcript").put("filename","selected-transcript.txt").put("text",readText(data.data!!)).toString()}}
  override fun onNewIntent(intent:Intent){ctx.currentActivity?.intent=intent;try{readShared(intent)?.let{emit("NexusSharedText",it)}}catch(_:Exception){emit("NexusShareError","Unable to import this file. Choose a UTF-8 text transcript smaller than 500 KB.")}}
  @ReactMethod fun speak(text:String,language:String,p:Promise){require(text.length<=12000);Handler(Looper.getMainLooper()).post{tts?.stop();tts?.shutdown();tts=TextToSpeech(ctx){status->if(status==TextToSpeech.SUCCESS){val result=tts?.setLanguage(Locale.forLanguageTag(language));if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED)p.reject("VOICE_UNAVAILABLE","This language voice is not installed")else{tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"nexus-answer");p.resolve(true)}}else p.reject("VOICE_UNAVAILABLE","Android text-to-speech is unavailable")}}}
  @ReactMethod fun stopSpeaking(){tts?.stop()}
@@ -99,7 +110,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun chatSelect(clientId:String,p:Promise)=run(p){chat.select(clientId).toString()}
  @ReactMethod fun chatDisconnect(clientId:String,p:Promise)=run(p){chat.disconnect(clientId).toString()}
  @ReactMethod fun chatModels(p:Promise)=run(p){chat.models().toString()}
- @ReactMethod fun chatInfer(request:String,requestId:String,p:Promise)=run(p){chat.infer(JSONObject(request)){delta->emit("NexusChatDelta",JSONObject().put("requestId",requestId).put("delta",delta).toString())}.toString()}
+ @ReactMethod fun chatInfer(request:String,requestId:String,p:Promise)=run(p){chat.infer(JSONObject(request),{phase->emit("NexusChatProgress",JSONObject().put("requestId",requestId).put("phase",phase).toString())}){delta->emit("NexusChatDelta",JSONObject().put("requestId",requestId).put("delta",delta).toString())}.toString()}
  @ReactMethod fun chatCancel(){chat.cancel()}
  override fun invalidate(){chat.cancel();tts?.stop();tts?.shutdown();ctx.removeActivityEventListener(this);executor.shutdownNow();super.invalidate()}
 }

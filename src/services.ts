@@ -1,29 +1,37 @@
 import { Native, cached, saveCache } from './native';
 import { DateTime } from 'luxon';
 import { useApp, type Session } from './state';
-import {
-  geographicTimezone,
-  prayerDay,
-} from '../shared/core/prayer';
+import { geographicTimezone, prayerDay } from '../shared/core/prayer';
 import {
   recordInput,
   type LifeRecord,
   type RecordInput,
 } from '../shared/core/index';
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public details?: any,
-  ) {
+  constructor(public status: number, message: string, public details?: any) {
     super(message);
   }
+}
+let reconnecting: Promise<Session> | null = null;
+export function reconnectPersonal() {
+  if (!reconnecting)
+    reconnecting = Native.connectPersonal(null)
+      .then(raw => {
+        const session = JSON.parse(raw);
+        useApp.getState().set({ session });
+        return session as Session;
+      })
+      .finally(() => {
+        reconnecting = null;
+      });
+  return reconnecting;
 }
 export async function request<T = any>(
   path: string,
   body?: unknown,
   method?: string,
   session?: Session,
+  retried = false,
 ): Promise<T> {
   const auth = session ?? useApp.getState().session;
   if (!auth) throw new ApiError(401, 'Connect to Nexus first');
@@ -40,9 +48,23 @@ export async function request<T = any>(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const value = await r.json();
-    if (r.status === 401 && auth.token)
-      useApp.getState().set({ session: null });
+    const value = await r
+      .json()
+      .catch(() => ({
+        message:
+          r.status === 404
+            ? 'This feature needs the matching Nexus server update. Your saved information is retained.'
+            : 'Nexus returned an unexpected response. Please retry.',
+      }));
+    if (r.status === 401 && auth.token && !session && !retried) {
+      const renewed = await reconnectPersonal().catch(e => {
+        throw new ApiError(
+          401,
+          e.message || 'Reconnect your personal phone from Nexus Settings.',
+        );
+      });
+      return request<T>(path, body, method, renewed, true);
+    }
     if (!r.ok)
       throw new ApiError(
         r.status,
@@ -61,33 +83,54 @@ export async function request<T = any>(
 export async function read<T = any>(path: string): Promise<T> {
   try {
     const data = await request<T>(path);
-    await saveCache(path, data).catch(()=>{});
+    await saveCache(path, data).catch(() => {});
     return overlayPending(path, data);
   } catch (e) {
     if (e instanceof ApiError) throw e;
     const value = await cached<T>(path);
     if (value !== null) return overlayPending(path, value);
-    if (path.startsWith('/records?')) return overlayPending(path, {items:[],nextOffset:null} as T);
+    if (path.startsWith('/records?'))
+      return overlayPending(path, { items: [], nextOffset: null } as T);
     throw new Error(
       'Nexus is unavailable and this view has not been cached yet.',
     );
   }
 }
-async function overlayPending<T>(path:string,data:T):Promise<T>{
-  if(!path.startsWith('/records'))return data;
-  const queue=JSON.parse(await Native.pending());
-  if(!queue.length)return data;
-  const rows:any[]=[];
-  for(const queued of queue){const op=queued.operation;if(!op.record?.id)continue;const row=await cached<any>(`pending-record:${op.record.id}`);if(row)rows.push({...row,pending:true,syncStatus:queued.status});}
-  if(!Array.isArray((data as any)?.items))return (rows.find(r=>path===`/records/${r.id}`)??data) as T;
-  const value=(key:string)=>decodeURIComponent(new RegExp(`[?&]${key}=([^&]*)`).exec(path)?.[1]??'');
-  const items=[...(data as any).items];
-  for(const row of rows){const index=items.findIndex((r:any)=>r.id===row.id);if(index>=0)items.splice(index,1);if(value('offset')&&value('offset')!=='0'&&index<0)continue;
-    if(value('module')&&row.module!==value('module')||value('kind')&&row.kind!==value('kind'))continue;
-    if(value('q')&&!`${row.title} ${row.content}`.toLowerCase().includes(value('q').toLowerCase()))continue;
+async function overlayPending<T>(path: string, data: T): Promise<T> {
+  if (!path.startsWith('/records')) return data;
+  const queue = JSON.parse(await Native.pending());
+  if (!queue.length) return data;
+  const rows: any[] = [];
+  for (const queued of queue) {
+    const op = queued.operation;
+    if (!op.record?.id) continue;
+    const row = await cached<any>(`pending-record:${op.record.id}`);
+    if (row) rows.push({ ...row, pending: true, syncStatus: queued.status });
+  }
+  if (!Array.isArray((data as any)?.items))
+    return (rows.find(r => path === `/records/${r.id}`) ?? data) as T;
+  const value = (key: string) =>
+    decodeURIComponent(new RegExp(`[?&]${key}=([^&]*)`).exec(path)?.[1] ?? '');
+  const items = [...(data as any).items];
+  for (const row of rows) {
+    const index = items.findIndex((r: any) => r.id === row.id);
+    if (index >= 0) items.splice(index, 1);
+    if (value('offset') && value('offset') !== '0' && index < 0) continue;
+    if (
+      (value('module') && row.module !== value('module')) ||
+      (value('kind') && row.kind !== value('kind'))
+    )
+      continue;
+    if (
+      value('q') &&
+      !`${row.title} ${row.content}`
+        .toLowerCase()
+        .includes(value('q').toLowerCase())
+    )
+      continue;
     items.unshift(row);
   }
-  return {...data,items};
+  return { ...data, items };
 }
 export async function refreshPending() {
   const pending = JSON.parse(await Native.pending());
@@ -185,7 +228,7 @@ export async function saveRecord(input: RecordInput, existing?: LifeRecord) {
   };
   await saveCache(`pending-record:${id}`, optimistic);
   await refreshPending();
-  void synchronize().catch(()=>{});
+  void synchronize().catch(() => {});
   return optimistic;
 }
 export async function importTranscript(value: any) {

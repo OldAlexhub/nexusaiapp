@@ -49,11 +49,11 @@ class NexusAlarmReceiver:BroadcastReceiver(){override fun onReceive(context:Cont
 class NexusBootReceiver:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){NexusNotifications.restore(context)}}
 class NexusSyncWorker(context:Context,params:WorkerParameters):Worker(context,params){
  override fun doWork():Result {
-  val store=NexusStore(applicationContext);val session=store.secureGet("nexus_session")?.let{JSONObject(it)}?:return Result.success()
-  fun request(path:String,body:JSONObject?=null):JSONObject {
+  val store=NexusStore(applicationContext);var session=store.secureGet("nexus_session")?.let{JSONObject(it)}?:return Result.success()
+  fun request(path:String,body:JSONObject?=null,renewed:Boolean=false):JSONObject {
    val url=URL(session.getString("baseUrl")+"/api"+path);require(url.protocol=="https"||(BuildConfig.DEBUG&&url.protocol=="http"))
    val conn=url.openConnection() as HttpURLConnection;conn.connectTimeout=15000;conn.readTimeout=20000;conn.instanceFollowRedirects=false;conn.setRequestProperty("Authorization","Bearer "+session.getString("token"));conn.setRequestProperty("Content-Type","application/json");conn.setRequestProperty("X-Nexus-Client","android")
-   try{if(body!=null){conn.requestMethod="POST";conn.doOutput=true;conn.outputStream.use{it.write(body.toString().toByteArray())}};if(conn.responseCode==401)throw SecurityException("Nexus session expired");if(path.startsWith("/notifications/")&&body!=null&&conn.responseCode in listOf(404,409))return JSONObject();if(conn.responseCode !in 200..299)throw IllegalStateException("Nexus unavailable");return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})}finally{conn.disconnect()}
+   try{if(body!=null){conn.requestMethod="POST";conn.doOutput=true;conn.outputStream.use{it.write(body.toString().toByteArray())}};if(conn.responseCode==401){if(renewed)throw SecurityException("Personal phone pairing needs renewal");session=JSONObject(PersonalDevice(applicationContext,store).connect());return request(path,body,true)};if(path.startsWith("/notifications/")&&body!=null&&conn.responseCode in listOf(404,409))return JSONObject();if(conn.responseCode !in 200..299)throw IllegalStateException("Nexus unavailable");return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})}finally{conn.disconnect()}
   }
   try{
    val pending=store.pending();val batch=JSONArray();for(i in 0 until pending.length()){val op=pending.getJSONObject(i);if(op.getString("status")=="pending"&&op.getLong("nextAttempt")<=System.currentTimeMillis()&&batch.length()<100)batch.put(op.getJSONObject("operation"))}

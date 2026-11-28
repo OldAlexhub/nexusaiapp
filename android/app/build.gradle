@@ -87,8 +87,11 @@ android {
         applicationId "com.nexus_life_ai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
+        def ticketFile = rootProject.file('../.local/personal-device.json')
+        def ticket = ticketFile.exists() ? new groovy.json.JsonSlurper().parse(ticketFile).token : ''
+        buildConfigField 'String', 'PERSONAL_DEVICE_TOKEN', groovy.json.JsonOutput.toJson(ticket)
     }
     signingConfigs {
         if (System.getenv('NEXUS_SIGNING_STORE')) {
@@ -109,6 +112,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            buildConfigField 'String', 'PERSONAL_DEVICE_TOKEN', '""'
         }
         release {
             // Release stays unsigned unless an owner-controlled signing key is configured.

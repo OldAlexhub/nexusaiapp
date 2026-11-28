@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Switch,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { modules, classifications } from '../shared/core/index';
-import { Native, saveCache } from './native';
+import { Native, saveCache, cached } from './native';
 import { read, request, synchronize, refreshPending } from './services';
 import { useApp } from './state';
 import {
@@ -131,6 +131,18 @@ export function SettingsScreen({ navigation }: any) {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [accountNotice, setAccountNotice] = useState('');
+  const [model, setModel] = useState('');
+  const activeAccount = accounts.data?.accounts.find(
+    (a: any) => a.active && a.authorized,
+  );
+  const models = useQuery({
+    queryKey: ['chatModels', activeAccount?.clientId],
+    queryFn: async () => JSON.parse(await Native.chatModels()),
+    enabled: !!activeAccount,
+  });
+  useEffect(() => {
+    cached<string>('companion-model').then(v => setModel(v ?? ''));
+  }, []);
   const save = useMutation({
     mutationFn: () =>
       request(
@@ -169,8 +181,8 @@ export function SettingsScreen({ navigation }: any) {
       cache.invalidateQueries({ queryKey: ['chatModels'] });
       setAccountNotice(
         t(
-          'Account validated. Choose a model in Assistant to make your first request.',
-          'تم التحقق من الحساب. اختر نموذجاً في المساعد لإرسال أول طلب.',
+          'Connected. Your companion is ready to plan, research and learn with you.',
+          'تم الاتصال. رفيقك جاهز للتخطيط والبحث والتعلم معك.',
         ),
       );
     } catch (e) {
@@ -214,6 +226,28 @@ export function SettingsScreen({ navigation }: any) {
       </Card>
       <Card>
         <Title>ChatGPT</Title>
+        {activeAccount && (
+          <Select
+            label={t('Model preference', 'تفضيل النموذج')}
+            value={model}
+            options={[
+              {
+                value: '',
+                label: t('Automatic · recommended', 'تلقائي · موصى به'),
+              },
+              ...(models.data?.models ?? [])
+                .filter((m: any) => m.visibility === 'list')
+                .map((m: any) => ({
+                  value: m.slug,
+                  label: m.display_name ?? m.slug,
+                })),
+            ]}
+            onChange={v => {
+              setModel(v);
+              void saveCache('companion-model', v);
+            }}
+          />
+        )}
         <Body muted>
           {t(
             'Sign in using your account in the system browser. Credentials and inference stay here on Android.',
@@ -437,11 +471,34 @@ export function SettingsScreen({ navigation }: any) {
             }
           />
           <Title>
-            {t('AI context permissions', 'صلاحيات سياق الذكاء الاصطناعي')}
+            {t('Remember my personal context', 'تذكر سياقي الشخصي')}
+          </Title>
+          <View
+            style={[
+              styles.row,
+              { justifyContent: 'space-between', marginVertical: 12 },
+            ]}
+          >
+            <Body>{t('Companion memory', 'ذاكرة رفيقك')}</Body>
+            <Switch
+              value={form.companionMemory !== false}
+              onValueChange={companionMemory =>
+                setForm({ ...form, companionMemory })
+              }
+            />
+          </View>
+          <Body muted style={{ marginBottom: 18 }}>
+            {t(
+              'Use relevant personal, family, learning and worship records to help me. A saved item I open in a conversation is included for that request.',
+              'استخدم السجلات الشخصية والعائلية والتعليمية والدينية المناسبة لمساعدتي. العنصر الذي أفتحه في المحادثة يُضم لهذا الطلب.',
+            )}
+          </Body>
+          <Title>
+            {t('Additional AI context permissions', 'صلاحيات سياق إضافية')}
           </Title>
           <Body muted style={{ marginBottom: 18 }}>
             {t(
-              'Only checked classifications and modules may be sent to ChatGPT. Leave confidential workplace data unchecked unless you have permission.',
+              'For additional background context, both a classification and module must be checked. Restricted records are never included automatically.',
               'يمكن إرسال التصنيفات والوحدات المحددة فقط إلى ChatGPT. لا تختَر بيانات العمل السرية إلا بإذن.',
             )}
           </Body>

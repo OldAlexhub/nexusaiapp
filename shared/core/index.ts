@@ -21,6 +21,7 @@ export const kinds = [
   "memory",
   "task",
   "meeting",
+  "briefing",
   "action",
   "decision",
   "person",
@@ -55,6 +56,7 @@ export const kindModule: Record<Kind, Module> = {
   memory: "memory",
   task: "memory",
   meeting: "meetings",
+  briefing: "meetings",
   action: "meetings",
   decision: "meetings",
   person: "family",
@@ -132,8 +134,22 @@ export const dataSchemas = {
       participants: z.array(short).max(50).default([]),
       summary: text.default(""),
       location: optionalText,
+      nativeSummary: text.default(""),
+      lessonsLearned: z.array(short).max(30).default([]),
+      wentWell: z.array(short).max(30).default([]),
+      improvements: z.array(short).max(30).default([]),
+      decisionsNeeded: z.array(short).max(30).default([]),
+      sourceProvider: z.enum(["memomind", "import", "manual"]).default("manual"),
+      analysisProvider: z.enum(["memomind", "chatgpt_android", "none"]).default("none"),
+      dateKnown: z.boolean().default(false),
     })
     .strict(),
+  briefing: z.object({
+    script: text.default(""),
+    talkingPoints: z.array(short).max(30).default([]),
+    targetMinutes: z.number().min(1).max(120).default(3),
+    references: z.array(short).max(30).default([]),
+  }).strict(),
   action: z
     .object({
       owner: optionalText,
@@ -428,6 +444,7 @@ export const preferencesSchema = z
     quietEnd: timeOnly.default("07:00"),
     dailyNotificationLimit: z.number().int().min(0).max(50).default(6),
     aiClassifications: z.array(z.enum(classifications)).default([]),
+    companionMemory: z.boolean().default(true),
     aiModules: z.array(z.enum(modules)).default([]),
     todayModules: z.array(z.enum(modules)).default([...modules]),
   })
