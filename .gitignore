@@ -65,6 +65,15 @@ yarn-error.log
 
 # testing
 /coverage
+dist/
+.env
+.env.*
+!.env.example
+var/
+.local/
+artifacts/
+*.dump
+*.log
 
 # Yarn
 .yarn/*
@@ -73,3 +82,5 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+!.env.production.example
