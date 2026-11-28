@@ -176,14 +176,20 @@ export function SettingsScreen({ navigation }: any) {
     setBusy(true);
     setError('');
     try {
-      await Native.chatAuthorize(id);
+      const result = JSON.parse(await Native.chatAuthorize(id));
+      const ready = result.accounts?.some((a: any) => a.active && a.authorized);
       cache.invalidateQueries({ queryKey: ['chatAccounts'] });
       cache.invalidateQueries({ queryKey: ['chatModels'] });
       setAccountNotice(
-        t(
-          'Connected. Your companion is ready to plan, research and learn with you.',
-          'تم الاتصال. رفيقك جاهز للتخطيط والبحث والتعلم معك.',
-        ),
+        ready
+          ? t(
+              'Connected. Your companion is ready to plan, research and learn with you.',
+              'تم الاتصال. رفيقك جاهز للتخطيط والبحث والتعلم معك.',
+            )
+          : t(
+              'Your identity is connected, but ChatGPT plan access was not granted. Continue with ChatGPT to enable it.',
+              'تم ربط هويتك، لكن لم يُمنح إذن استخدام خطة ChatGPT. تابع تسجيل الدخول لمنح الإذن.',
+            ),
       );
     } catch (e) {
       setError((e as Error).message);
@@ -321,7 +327,13 @@ export function SettingsScreen({ navigation }: any) {
         <Button
           title={t('Continue with ChatGPT', 'المتابعة مع ChatGPT')}
           busy={busy}
-          onPress={() => authorize(null)}
+          onPress={() =>
+            authorize(
+              activeAccount?.clientId ??
+                accounts.data?.accounts?.[0]?.clientId ??
+                null,
+            )
+          }
         />
         {busy && (
           <Button
@@ -338,7 +350,10 @@ export function SettingsScreen({ navigation }: any) {
       </Card>
       <Card>
         <Title>{t('MemoMind & reminders', 'MemoMind والتذكيرات')}</Title>
-        <Button title={t('Glasses companion', 'رفيق النظارة')} onPress={() => navigation.navigate('Glasses')} />
+        <Button
+          title={t('Glasses companion', 'رفيق النظارة')}
+          onPress={() => navigation.navigate('Glasses')}
+        />
         <Body muted>
           {t(
             'Pair and manage your glasses in the official MemoMind app. Enable Nexus notification forwarding there.',

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.util.Log
 import com.nimbusds.jwt.SignedJWT
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.crypto.RSASSAVerifier
@@ -15,18 +16,20 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.net.URL
 import java.net.HttpURLConnection
-import java.net.ServerSocket
-import java.net.InetAddress
 import java.net.URLEncoder
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.CancellationException
 
 /** Public documented SIWC flow. OAuth tokens never cross the React Native bridge or reach Nexus. */
 class ChatGptSession(private val context:Context,private val store:NexusStore) {
  private val signingIn=AtomicBoolean(false)
- @Volatile private var callback:ServerSocket?=null
+ @Volatile private var callback:OAuthLoopback?=null
+ private val signInCancelled=AtomicBoolean(false)
  @Volatile private var inference:HttpURLConnection?=null
  private val random=SecureRandom()
  private fun randomValue(size:Int=32):String {val b=ByteArray(size);random.nextBytes(b);return Base64.encodeToString(b,Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)}
@@ -34,6 +37,11 @@ class ChatGptSession(private val context:Context,private val store:NexusStore) {
  private fun accounts():JSONObject=JSONObject(store.secureGet("chatgpt_accounts")?:"{}")
  private fun hostId():String {val existing=store.secureGet("chatgpt_host");if(existing!=null)return existing;val id="urn:uuid:"+UUID.randomUUID();store.secureSet("chatgpt_host",id);return id}
  private fun request(url:String,body:String?=null,bearer:String?=null):JSONObject {
+  // Only safe reads retry. Authorization codes and rotating refresh tokens are single-use.
+  for(attempt in 0..2){try{return requestOnce(url,body,bearer)}catch(e:IOException){if(body!=null||attempt==2)throw e;Thread.sleep(250L*(attempt+1))}}
+  error("Unreachable request state")
+ }
+ private fun requestOnce(url:String,body:String?=null,bearer:String?=null):JSONObject {
   require(url.startsWith("https://auth.openai.com/")||url.startsWith("https://api.openai.com/v1/"))
   val c=URL(url).openConnection() as HttpURLConnection;c.connectTimeout=20000;c.readTimeout=30000;c.instanceFollowRedirects=false;c.setRequestProperty("Accept","application/json")
   if(bearer!=null)c.setRequestProperty("Authorization","Bearer $bearer")
@@ -46,39 +54,55 @@ class ChatGptSession(private val context:Context,private val store:NexusStore) {
  private fun discovery():JSONObject {val d=request("https://auth.openai.com/.well-known/openid-configuration");require(d.getString("issuer")=="https://auth.openai.com");require(d.getString("jwks_uri").startsWith("https://auth.openai.com/"));return d}
  fun list():JSONObject {val all=accounts();val result=JSONArray();val active=store.secureGet("chatgpt_active");for(id in all.keys()){val a=all.getJSONObject(id);result.put(JSONObject().put("clientId",id).put("email",a.optString("email")).put("subject",a.getString("subject")).put("active",id==active).put("authorized",a.has("access_token")&&a.optString("scope").split(" ").contains("chatgpt.tokens.use.direct")))};return JSONObject().put("accounts",result).put("hostId",hostId()).put("hardwareValidated",false)}
  @Synchronized fun select(id:String):JSONObject {require(accounts().has(id)){"Unknown account"};store.secureSet("chatgpt_active",id);return list()}
- fun cancel(){callback?.close();inference?.disconnect()}
+ fun cancel(){if(signingIn.get())signInCancelled.set(true);callback?.close();inference?.disconnect()}
+ private fun checkSignIn(){if(signInCancelled.get())throw CancellationException("ChatGPT sign-in was cancelled. Your saved account has not been removed.")}
  fun authorize(selectedClient:String?):JSONObject {
   check(signingIn.compareAndSet(false,true)){"Sign-in is already in progress"}
+  signInCancelled.set(false)
+  var phase="preparing"
   try{
    val all=accounts();val previous=selectedClient?.let{all.optJSONObject(it)}
-   val clientId=previous?.getString("client_id")?:"dynamic_agent_client"
+   require(selectedClient==null||previous!=null){"Choose a saved ChatGPT account or connect again"}
+   val pending=store.secureGet("chatgpt_pending_registration")?.let{JSONObject(it).optString("client_id")}
+   val clientId=previous?.getString("client_id")?:pending?.takeIf{it.isNotBlank()}?:"dynamic_agent_client"
+   // Fetch identity-verification metadata before redeeming a single-use code.
+   val d=discovery();var keys=JWKSet.parse(request(d.getString("jwks_uri")).toString());checkSignIn()
    val state=randomValue();val nonce=randomValue();val verifier=randomValue(48)
    val challenge=Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()),Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-   val server=ServerSocket(0,1,InetAddress.getByName("127.0.0.1"));callback=server;server.soTimeout=180000
-   val redirect="http://127.0.0.1:${server.localPort}/auth/callback"
+   val listener=OAuthLoopback(state);callback=listener;checkSignIn()
+   val redirect=listener.redirectUri
    val parameters=mutableMapOf("client_id" to clientId,"ext_agent_host_id" to hostId(),"response_type" to "code","redirect_uri" to redirect,"scope" to "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct","resource" to "https://api.openai.com/v1","state" to state,"nonce" to nonce,"code_challenge_method" to "S256","code_challenge" to challenge)
-   if(previous==null)parameters["agent_name_hint"]="Nexus Life AI" else {if(previous.has("id_token"))parameters["id_token_hint"]=previous.getString("id_token");if(previous.optString("email").isNotBlank())parameters["login_hint"]=previous.getString("email")}
+   if(clientId=="dynamic_agent_client")parameters["agent_name_hint"]="Nexus Life AI"
+   if(previous!=null){if(previous.has("id_token"))parameters["id_token_hint"]=previous.getString("id_token");if(previous.optString("email").isNotBlank())parameters["login_hint"]=previous.getString("email")}
    val authorization="https://auth.openai.com/api/accounts/authorize?"+form(parameters)
-   Handler(Looper.getMainLooper()).post{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(authorization)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
-   var returned:Uri?=null;val deadline=System.currentTimeMillis()+180000
-   while(returned==null&&System.currentTimeMillis()<deadline){server.accept().use{socket->socket.soTimeout=10000;val reader=socket.getInputStream().bufferedReader();val line=reader.readLine()?:"";require(line.length<=16384);val target=line.split(" ").getOrNull(1)?:"/";val u=Uri.parse("http://127.0.0.1"+target);val valid=u.path=="/auth/callback"&&u.getQueryParameter("state")==state
-    val message=if(valid)"Return to Nexus Life AI to finish connecting." else "Invalid authorization callback."
-    socket.getOutputStream().write(("HTTP/1.1 ${if(valid)"200 OK" else "400 Bad Request"}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ${message.toByteArray().size}\r\n\r\n$message").toByteArray());if(valid)returned=u
-   }}
-   server.close();callback=null;val result=returned?:throw IllegalStateException("Sign-in timed out. Try again.")
-   if(result.getQueryParameter("error")!=null)throw SecurityException("ChatGPT authorization was declined. No connection was created.")
-   val issued=result.getQueryParameter("client_id")?:if(previous!=null)clientId else throw SecurityException("Registration did not return a client ID")
-   require(issued!="dynamic_agent_client"&&issued.isNotBlank());if(previous!=null)require(issued==clientId){"Registration mismatch"}
-   val code=result.getQueryParameter("code")?:throw SecurityException("Authorization code is missing")
+   phase="browser_return"
+   Handler(Looper.getMainLooper()).post{if(!signInCancelled.get())runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(authorization)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}.onFailure{signInCancelled.set(true);listener.close()}}
+   val result=listener.awaitCallback();listener.close();callback=null;checkSignIn()
+   if(result.error!=null)throw SecurityException("ChatGPT authorization was declined. Your saved account has not been removed.")
+   val issued=result.clientId?:if(clientId!="dynamic_agent_client")clientId else throw SecurityException("Registration did not return a client ID")
+   require(issued!="dynamic_agent_client"&&issued.isNotBlank());if(clientId!="dynamic_agent_client")require(issued==clientId){"Registration mismatch"}
+   val code=result.code?:throw SecurityException("Authorization code is missing")
+   // This is registration continuity only, never an active/verified account or an OAuth code.
+   if(previous==null)store.secureSet("chatgpt_pending_registration",JSONObject().put("client_id",issued).toString())
+   phase="code_exchange"
    val tokens=request("https://auth.openai.com/api/accounts/oauth/token",form(mapOf("grant_type" to "authorization_code","client_id" to issued,"code" to code,"code_verifier" to verifier,"redirect_uri" to redirect,"resource" to "https://api.openai.com/v1")))
+   checkSignIn();phase="identity_validation"
    val idToken=tokens.getString("id_token");val jwt=SignedJWT.parse(idToken);require(jwt.header.algorithm==JWSAlgorithm.RS256){"Unsupported ID token signing algorithm"}
-   val d=discovery();val keys=JWKSet.parse(request(d.getString("jwks_uri")).toString());val key=keys.getKeyByKeyId(jwt.header.keyID) as? RSAKey?:throw SecurityException("Unknown OpenAI signing key")
+   if(keys.getKeyByKeyId(jwt.header.keyID)==null)keys=JWKSet.parse(request(d.getString("jwks_uri")).toString())
+   val key=keys.getKeyByKeyId(jwt.header.keyID) as? RSAKey?:throw SecurityException("Unknown OpenAI signing key")
    require(jwt.verify(RSASSAVerifier(key.toRSAPublicKey()))){"ID token signature did not validate"}
    val claims=jwt.jwtClaimsSet;val now=System.currentTimeMillis();require(claims.issuer=="https://auth.openai.com"&&claims.audience.contains(issued)&&claims.expirationTime!=null&&claims.expirationTime.time>now-5000&&claims.issueTime!=null&&claims.issueTime.time<now+5000&&claims.getStringClaim("nonce")==nonce&&!claims.subject.isNullOrBlank()){"ID token validation failed"}
    if(claims.audience.size>1)require(claims.getStringClaim("azp")==issued){"ID token authorized party did not match"}
    if(previous!=null)require(previous.getString("subject")==claims.subject){"The selected account does not match the authorization"}
    val saved=JSONObject(tokens.toString()).put("client_id",issued).put("subject",claims.subject).put("email",claims.getStringClaim("email")?:"").put("expires_at",now+tokens.getLong("expires_in")*1000)
-   all.put(issued,saved);store.secureSet("chatgpt_accounts",all.toString());store.secureSet("chatgpt_active",issued);return list()
+   checkSignIn();phase="saving"
+   synchronized(this){val latest=accounts();latest.put(issued,saved);store.secureSet("chatgpt_accounts",latest.toString());store.secureSet("chatgpt_active",issued);if(previous==null)store.secureSet("chatgpt_pending_registration",null)}
+   return list()
+  }catch(e:IOException){
+   // Record phase/type only. Never log callback URLs, codes, token bodies or account details.
+   Log.w("NexusAuth","Sign-in interrupted: phase=$phase type=${e.javaClass.simpleName}")
+   if(phase=="browser_return"&&e is SocketTimeoutException)throw IllegalStateException("ChatGPT sign-in timed out. Tap Continue with ChatGPT to try again. Your saved account is unchanged.")
+   throw IllegalStateException(if(phase=="code_exchange"||phase=="identity_validation")"ChatGPT approval was received, but the secure connection was interrupted. Tap Continue with ChatGPT again; your existing account is unchanged." else "Nexus could not finish connecting to ChatGPT. Check the phone's connection and tap Continue with ChatGPT again. Your saved account is unchanged.")
   }finally{callback?.close();callback=null;signingIn.set(false)}
  }
  @Synchronized private fun access():String {

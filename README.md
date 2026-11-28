@@ -2,9 +2,11 @@
 
 Personal companion to MemoMind One. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
 
-## Use version 1.3
+## Use version 1.3.1
 
-Deploy the matching server first, then update the existing installation with artifacts/Nexus-Life-AI-1.3.apk. Do not uninstall first: updating preserves ChatGPT authorization, device keys, preferences and pending work.
+Update the existing installation with artifacts/Nexus-Life-AI-1.3.1.apk. Do not uninstall first: updating preserves ChatGPT authorization, device keys, preferences and pending work. This Android sign-in hotfix uses the existing 1.3 server and MemoMind package; it needs no server redeployment.
+
+Version 1.3.1 retains a valid ChatGPT approval even if the browser closes its local connection, ignores aborted browser preconnects, and reuses the issued registration when retrying. It verifies identity before saving tokens and reports plan access only when granted. After a previously interrupted sign-in, choose Continue with ChatGPT again.
 
 The phone opens to Companion, with Today and Saved beside it. Tell Nexus what you need by typing or short dictation. ChatGPT prepares research, family plans, lessons, feedback and meeting scripts; Nexus shows progress, saves the results and offers undo. The phone does not ask for a server address, username or password.
 
@@ -27,7 +29,7 @@ npm test -- --runInBand
 powershell -NoProfile -File scripts/Build-AndroidRelease.ps1
 ```
 
-The signed output is artifacts/Nexus-Life-AI-1.3.apk, version code 4, using the existing private key in .local/signing. Preserve that key for future updates. The optional one-use personal enrollment ticket is provisioned by ../server/scripts/provision-personal-device.mjs into ignored .local/personal-device.json; debug builds do not embed it.
+The signed output is artifacts/Nexus-Life-AI-1.3.1.apk, version code 5, using the existing private key in .local/signing. Preserve that key for future updates. The optional one-use personal enrollment ticket is provisioned by ../server/scripts/provision-personal-device.mjs into ignored .local/personal-device.json; debug builds do not embed it.
 
 Existing authenticated installations register a Keystore public key automatically and renew by signed challenge. Fresh private installs use the one-use ticket. Dashboard Settings can issue a replacement pairing link, without entering server credentials on the phone.
 

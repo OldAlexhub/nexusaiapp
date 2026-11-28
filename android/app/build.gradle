@@ -87,8 +87,8 @@ android {
         applicationId "com.nexus_life_ai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "1.3"
+        versionCode 5
+        versionName "1.3.1"
         def ticketFile = rootProject.file('../.local/personal-device.json')
         def ticket = ticketFile.exists() ? new groovy.json.JsonSlurper().parse(ticketFile).token : ''
         buildConfigField 'String', 'PERSONAL_DEVICE_TOKEN', groovy.json.JsonOutput.toJson(ticket)
