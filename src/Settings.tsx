@@ -13,6 +13,7 @@ import { modules, classifications } from '../shared/core/index';
 import { Native, saveCache, cached } from './native';
 import { read, request, synchronize, refreshPending } from './services';
 import { useApp } from './state';
+import { resumeAfterChatGptSignIn } from './companion';
 import {
   Page,
   Heading,
@@ -178,6 +179,7 @@ export function SettingsScreen({ navigation }: any) {
     try {
       const result = JSON.parse(await Native.chatAuthorize(id));
       const ready = result.accounts?.some((a: any) => a.active && a.authorized);
+      if (ready) void resumeAfterChatGptSignIn().catch(() => {});
       cache.invalidateQueries({ queryKey: ['chatAccounts'] });
       cache.invalidateQueries({ queryKey: ['chatModels'] });
       setAccountNotice(

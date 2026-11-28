@@ -11,7 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Explicit, bounded session: reacts to Nexus changes while the official MemoMind app is open. */
+/** Automatically armed from the visible, linked Nexus app; bounded by Android's service limits. */
 class NexusGlassesService:Service() {
  private val alive=AtomicBoolean(false)
  private var connection:HttpURLConnection?=null
@@ -25,7 +25,7 @@ class NexusGlassesService:Service() {
  }
  override fun onBind(intent:Intent?)=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
-  if(intent?.action=="STOP"){stopSelf();return START_NOT_STICKY}
+  if(intent?.action=="STOP"){NexusStore(this).secureSet("glasses_automatic","false");stopSelf();return START_NOT_STICKY}
   val manager=getSystemService(NotificationManager::class.java)
   manager.createNotificationChannel(NotificationChannel("nexus-glasses","Glasses companion",NotificationManager.IMPORTANCE_LOW))
   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -48,7 +48,7 @@ class NexusGlassesService:Service() {
   if(System.currentTimeMillis()-lastCheck<10000)return
   lastCheck=System.currentTimeMillis()
   val session=store.secureGet("nexus_session")?.let{JSONObject(it)}?:return
-  val c=open(session,"/ai-requests")
+  val c=open(session,"/ai-requests?pending=true")
   try { if(c.responseCode!=200)return
    val items=JSONObject(c.inputStream.bufferedReader().use{it.readText()}).getJSONArray("items")
    val pending=(0 until items.length()).any{val j=items.getJSONObject(it);j.optString("status")=="pending_phone"||(j.optString("status")=="processing_phone"&&runCatching{java.time.Instant.parse(j.optString("lease_until")).toEpochMilli()<System.currentTimeMillis()}.getOrDefault(false))}

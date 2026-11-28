@@ -40,7 +40,7 @@ try {
     } finally { $ErrorActionPreference = $buildPreference }
     if ($buildExitCode -ne 0) { throw "Release build failed ($buildExitCode)." }
   } finally { Pop-Location }
-  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.3.1.apk'
+  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.5.apk'
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
   Write-Output "Signed personal release: $output"

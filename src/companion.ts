@@ -4,6 +4,7 @@ import { Native, nativeEvents, cached, saveCache } from './native';
 import { request, read, ApiError } from './services';
 import { useApp } from './state';
 import { inferCompanion } from './inference';
+import { companionRetry } from './companionRetry';
 
 export type CompanionRun = {
   id: string;
@@ -25,6 +26,9 @@ type Pending = {
   failed?: boolean;
   repairNote?: string;
   repairs?: number;
+  attempts?: number;
+  retryAt?: number;
+  pauseReason?: string;
 };
 export const useCompanion = create<{
   items: CompanionRun[];
@@ -85,7 +89,11 @@ export async function refreshCompanion() {
           id: p.id,
           prompt: p.prompt,
           status: p.failed ? 'failed' : 'waiting',
-          phase: p.failed ? 'Ready to retry' : 'Saved on this phone',
+          phase: p.failed
+            ? 'Needs your attention'
+            : p.retryAt
+            ? 'Saved · retrying automatically'
+            : 'Saved on this phone',
           response: '',
           created_at: new Date().toISOString(),
           source_record_id: p.sourceRecordId,
@@ -127,7 +135,18 @@ export async function sendCompanion(prompt: string, sourceRecordId?: string) {
 export async function retryCompanion(run: CompanionRun) {
   await changeQueue(q =>
     q.some(p => p.id === run.id)
-      ? q.map(p => (p.id === run.id ? { ...p, failed: false, repairs: 0 } : p))
+      ? q.map(p =>
+          p.id === run.id
+            ? {
+                ...p,
+                failed: false,
+                repairs: 0,
+                attempts: 0,
+                retryAt: 0,
+                pauseReason: undefined,
+              }
+            : p,
+        )
       : [
           ...q,
           {
@@ -145,9 +164,37 @@ export async function undoCompanion(run: CompanionRun) {
   patch(run.id, updated);
   useCompanion.setState(s => ({ revision: s.revision + 1 }));
 }
+async function acknowledgeJob(job: any, result: string) {
+  try {
+    await request(`/ai-requests/${job.id}/result`, {
+      leaseToken: job.lease_token,
+      result,
+    });
+  } catch (e) {
+    // The server may have accepted the acknowledgement before the connection broke.
+    if (!(e instanceof ApiError) || e.status !== 409) throw e;
+    const latest = await request(`/ai-requests/${job.id}`);
+    if (latest.status !== 'completed') throw e;
+  }
+}
 async function runOne(p: Pending) {
   useCompanion.setState({ activeId: p.id, partial: '', error: '' });
   phase('Remembering your context');
+  if (p.job && Date.parse(p.job.lease_until ?? '') <= Date.now()) {
+    const latest = await request(`/ai-requests/${p.job.id}`);
+    if (latest?.status === 'completed') {
+      await changeQueue(q => q.filter(v => v.id !== p.id));
+      patch(p.id, {
+        status: 'completed',
+        response: latest.result ?? '',
+        phase: 'Saved',
+      });
+      return;
+    }
+    const lease = await request(`/ai-requests/${p.job.id}/claim`, {});
+    p = { ...p, job: { ...p.job, ...lease } };
+    await changeQueue(q => q.map(v => (v.id === p.id ? p : v)));
+  }
   const run = await request('/companion/runs', {
     id: p.id,
     prompt: p.prompt,
@@ -155,10 +202,7 @@ async function runOne(p: Pending) {
   });
   if (run.status === 'completed' || run.status === 'undone') {
     if (p.job && run.status === 'completed')
-      await request(`/ai-requests/${p.job.id}/result`, {
-        leaseToken: p.job.lease_token,
-        result: run.response,
-      });
+      await acknowledgeJob(p.job, run.response);
     await changeQueue(q => q.filter(v => v.id !== p.id));
     patch(p.id, run);
     return;
@@ -298,11 +342,7 @@ async function runOne(p: Pending) {
     }
     throw e;
   }
-  if (p.job)
-    await request(`/ai-requests/${p.job.id}/result`, {
-      leaseToken: p.job.lease_token,
-      result: complete.response,
-    });
+  if (p.job) await acknowledgeJob(p.job, complete.response);
   await changeQueue(q => q.filter(v => v.id !== p.id));
   patch(p.id, complete);
   useCompanion.setState(s => ({ revision: s.revision + 1, partial: '' }));
@@ -325,26 +365,29 @@ export function processCompanion(background = false) {
       ) {
         await saving;
         const queue = (await cached<Pending[]>('companion-outbox')) ?? [];
-        const next = queue.find(p => !p.failed);
+        const next = queue.find(
+          p => !p.failed && (!p.retryAt || p.retryAt <= Date.now()),
+        );
         if (!next) break;
         try {
           await runOne(next);
         } catch (e: any) {
           const message =
             e.message || 'Your request is saved. Please retry when connected.';
+          const recovery = companionRetry(e, next.attempts ?? 0);
           patch(next.id, {
-            status: 'failed',
-            phase: 'Your request is saved',
-            error: message,
+            status: recovery.failed ? 'failed' : 'waiting',
+            phase: recovery.phase,
+            error: recovery.failed ? message : undefined,
           });
-          useCompanion.setState({ error: message });
+          useCompanion.setState({ error: recovery.failed ? message : '' });
           await changeQueue(q =>
-            q.map(p => (p.id === next.id ? { ...p, failed: true } : p)),
+            q.map(p => (p.id === next.id ? { ...p, ...recovery } : p)),
           );
           await request(`/companion/runs/${next.id}/status`, {
-            status: 'failed',
-            phase: 'Waiting for you to retry',
-            error: message.slice(0, 1000),
+            status: recovery.failed ? 'failed' : 'waiting',
+            phase: recovery.phase,
+            error: recovery.failed ? message.slice(0, 1000) : undefined,
           }).catch(() => {});
           break;
         }
@@ -371,7 +414,7 @@ export async function resumeCompanion(background = false) {
     return;
   await refreshCompanion();
   const hadWork = ((await cached<Pending[]>('companion-outbox')) ?? []).some(
-    p => !p.failed,
+    p => !p.failed && (!p.retryAt || p.retryAt <= Date.now()),
   );
   await processCompanion(background);
   if (background && hadWork) return;
@@ -379,12 +422,16 @@ export async function resumeCompanion(background = false) {
   if (!useCompanion.getState().authorized || working) return;
   try {
     await request('/companion/daily', {});
-    const jobs = await request('/ai-requests');
+    const jobs = await request('/ai-requests?pending=true');
+    const local = (await cached<Pending[]>('companion-outbox')) ?? [];
     const job = jobs.items.find(
       (v: any) =>
-        v.status === 'pending_phone' ||
-        (v.status === 'processing_phone' &&
-          Date.parse(v.lease_until ?? '') < Date.now()),
+        !local.some(
+          p => p.id === v.id && (p.failed || (p.retryAt ?? 0) > Date.now()),
+        ) &&
+        (v.status === 'pending_phone' ||
+          (v.status === 'processing_phone' &&
+            Date.parse(v.lease_until ?? '') < Date.now())),
     );
     if (!job) return;
     const lease = await request(`/ai-requests/${job.id}/claim`, {});
@@ -410,4 +457,20 @@ export async function resumeCompanion(background = false) {
   } catch {
     /* An active lease on another phone or a disconnected Nexus is retried on resume. */
   }
+}
+export async function resumeAfterChatGptSignIn() {
+  await changeQueue(q =>
+    q.map(p =>
+      p.pauseReason === 'authorization'
+        ? {
+            ...p,
+            failed: false,
+            retryAt: 0,
+            attempts: 0,
+            pauseReason: undefined,
+          }
+        : p,
+    ),
+  );
+  await resumeCompanion();
 }

@@ -2,6 +2,7 @@ import { Native, cached } from './native';
 import { useApp } from './state';
 import { read } from './services';
 import { resumeCompanion } from './companion';
+import { processMeetingInbox } from './meetingInbox';
 export async function backgroundCompanion(data?: {
   interactiveGlasses?: boolean;
 }) {
@@ -17,5 +18,6 @@ export async function backgroundCompanion(data?: {
   )
     return;
   useApp.setState({ language: settings?.preferences?.language ?? 'en' });
+  await processMeetingInbox().catch(() => {});
   await resumeCompanion(true);
 }

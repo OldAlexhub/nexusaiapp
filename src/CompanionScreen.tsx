@@ -296,7 +296,7 @@ export function CompanionScreen({ navigation }: any) {
                 </Text>
               </Pressable>
             )}
-          {!done && !active && (
+          {!done && !active && r.status === 'failed' && (
             <Button
               title={t('Continue this request', 'متابعة الطلب')}
               secondary

@@ -68,7 +68,12 @@ import { ReadyForYou } from './ReadyForYou';
 import { QuranScreen } from './Quran';
 import { GlassesScreen } from './Glasses';
 import { resumeCompanion, sendCompanion, useCompanion } from './companion';
-import { queueMeeting, pendingMeetings } from './meetingInbox';
+import { ensureGlassesSession } from './glassesAutomation';
+import {
+  queueMeeting,
+  pendingMeetings,
+  processMeetingInbox,
+} from './meetingInbox';
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
 });
@@ -432,7 +437,11 @@ function Root() {
           theme: settings?.preferences.theme ?? 'system',
           ready: true,
         });
-        if (pending.length) setShare(pending[0]);
+        if (
+          pending.length &&
+          settings?.preferences?.autoOrganizeImports === false
+        )
+          setShare(pending[0]);
         if (session) void reconnectPersonal().catch(() => {});
       } catch {
         state.set({ ready: true });
@@ -450,7 +459,14 @@ function Root() {
     async function accept(raw: string) {
       try {
         const value = await queueMeeting(JSON.parse(raw));
-        if (!disposed) setShare(value);
+        const settings = await cached<any>('/settings');
+        if (settings?.preferences?.autoOrganizeImports === false) {
+          if (!disposed) setShare(value);
+        } else {
+          await processMeetingInbox();
+          if (!disposed) cache.invalidateQueries();
+          await resumeCompanion();
+        }
       } catch (e: any) {
         useCompanion.setState({ error: e.message });
       }
@@ -458,9 +474,11 @@ function Root() {
     const resume = async () => {
       await synchronize().catch(() => {});
       await refreshGeography().catch(() => {});
+      await ensureGlassesSession().catch(() => {});
       if (!disposed) cache.invalidateQueries();
       const raw = await Native.consumeShare().catch(() => null);
       if (raw) await accept(raw);
+      await processMeetingInbox().catch(() => {});
       await resumeCompanion();
     };
     void resume();
@@ -471,7 +489,10 @@ function Root() {
       void accept(String(raw));
     });
     const timer = setInterval(() => {
-      void resumeCompanion();
+      if (AppState.currentState === 'active')
+        void processMeetingInbox()
+          .catch(() => {})
+          .then(() => resumeCompanion());
     }, 45000);
     return () => {
       disposed = true;

@@ -43,16 +43,21 @@ import {
   retryCompanion,
   useCompanion,
   refreshCompanion,
+  resumeAfterChatGptSignIn,
 } from '../src/companion';
+import { companionRetry } from '../src/companionRetry';
 import {
   queueMeeting,
   pendingMeetings,
   removeMeeting,
+  processMeetingInbox,
 } from '../src/meetingInbox';
 const requestMock = request as jest.Mock,
   infer = Native.chatInfer as jest.Mock;
 beforeEach(async () => {
   await saveCache('companion-outbox', []);
+  await saveCache('meeting-inbox', []);
+  await saveCache('/settings', {});
   jest.clearAllMocks();
   useApp.setState({
     session: {
@@ -138,7 +143,15 @@ test('A lost save response retries the persisted output without another ChatGPT 
   expect((await cached<any[]>('companion-outbox'))?.[0].finished.text).toBe(
     'A useful plan',
   );
-  await retryCompanion(useCompanion.getState().items[0]);
+  const pending = (await cached<any[]>('companion-outbox'))!;
+  expect(pending[0].failed).toBe(false);
+  expect(pending[0].retryAt).toBeGreaterThan(Date.now());
+  await processCompanion();
+  expect(infer).toHaveBeenCalledTimes(1);
+  await saveCache(
+    'companion-outbox',
+    pending.map(p => ({ ...p, retryAt: 0 })),
+  );
   await processCompanion();
   expect(infer).toHaveBeenCalledTimes(1);
   expect(useCompanion.getState().items[0].status).toBe('completed');
@@ -197,6 +210,71 @@ test('Requests survive missing ChatGPT authorization and remain visible for cont
     'Prepare my meeting',
   );
   expect(useCompanion.getState().items[0].status).toBe('failed');
+  await resumeAfterChatGptSignIn();
+  expect(infer).toHaveBeenCalledTimes(1);
+  expect(await cached('companion-outbox')).toEqual([]);
+});
+test('Temporary retries are bounded and invalid work requires attention', () => {
+  expect(companionRetry(new Error('Connection aborted'), 3, 100).retryAt).toBe(
+    900100,
+  );
+  expect(companionRetry(new Error('Connection aborted'), 4).failed).toBe(true);
+  expect(companionRetry(new ApiError(429, 'Usage limit'), 0, 0).retryAt).toBe(
+    1800000,
+  );
+  expect(companionRetry(new ApiError(422, 'Invalid work'), 0).failed).toBe(
+    true,
+  );
+});
+test('Automatic import keeps offline text, serializes concurrent wakes and removes only confirmed saves', async () => {
+  const shared = await queueMeeting({
+    text: 'Meeting result',
+    title: 'Team discussion',
+  });
+  requestMock.mockRejectedValueOnce(new Error('Offline'));
+  await expect(processMeetingInbox()).rejects.toThrow('Offline');
+  expect((await pendingMeetings())[0].shareId).toBe(shared.shareId);
+  requestMock.mockResolvedValue({
+    record: { id: 'saved-record' },
+    duplicate: true,
+  });
+  await Promise.all([processMeetingInbox(), processMeetingInbox()]);
+  expect(requestMock).toHaveBeenCalledTimes(2);
+  expect(await pendingMeetings()).toEqual([]);
+  expect(infer).not.toHaveBeenCalled();
+});
+test('Automatic import respects the preference and rejects an unconfirmed save', async () => {
+  await queueMeeting({ text: 'Explicitly shared text' });
+  await saveCache('/settings', { preferences: { autoOrganizeImports: false } });
+  expect(await processMeetingInbox()).toBe(0);
+  expect(requestMock).not.toHaveBeenCalled();
+  await saveCache('/settings', {});
+  await expect(processMeetingInbox()).rejects.toThrow('waiting to be saved');
+  expect(await pendingMeetings()).toHaveLength(1);
+});
+test('A completed acknowledgement with a lost response does not rerun inference', async () => {
+  const id = 'ack-lost';
+  await saveCache('companion-outbox', [
+    {
+      id,
+      prompt: 'Saved request',
+      job: {
+        id,
+        lease_token: 'lease',
+        lease_until: new Date(Date.now() + 600000).toISOString(),
+      },
+    },
+  ]);
+  requestMock.mockImplementation(async (path: string) => {
+    if (path === '/companion/runs')
+      return { id, status: 'completed', response: 'Saved answer' };
+    if (path.endsWith('/result')) throw new ApiError(409, 'Lease expired');
+    if (path === `/ai-requests/${id}`) return { id, status: 'completed' };
+    throw new Error('Unexpected call');
+  });
+  await processCompanion();
+  expect(await cached('companion-outbox')).toEqual([]);
+  expect(infer).not.toHaveBeenCalled();
 });
 test('Multiple shared meeting results survive offline and acknowledging one never removes another', async () => {
   await saveCache('meeting-inbox', []);

@@ -11,7 +11,8 @@ const gm = createGMPlugin({ timeoutMs: 20000 }),
   canvas = $('screen');
 const BASE = 'https://nexuslife.server.oldalexhub.com/wearable/v1',
   KEY = 'nexus.connection.v1',
-  OUTBOX = 'nexus.actions.v1';
+  OUTBOX = 'nexus.actions.v1',
+  FOLLOW = 'nexus.follow.v1';
 let token = '',
   linked = false,
   running = false,
@@ -35,7 +36,9 @@ let cards = [],
   renderChain = Promise.resolve(),
   requests = new Set(),
   refreshing = false,
-  starting = false;
+  starting = false,
+  followRequestId = '',
+  refreshMs = 30000;
 const current = () => cards[index];
 const status = text => {
   $('status').textContent = text;
@@ -132,6 +135,10 @@ function render() {
       }
     : c;
   const pages = pagesFor(canvas, view, reveal && !menu);
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', `${view.title}. ${view.text}`);
+  canvas.dataset.cardId = c.id;
+  canvas.dataset.state = c.state ?? 'saved';
   page = Math.min(page, pages.length - 1);
   drawCard(
     canvas,
@@ -238,11 +245,15 @@ async function action(kind) {
   await refresh();
 }
 async function ask(prompt, cardId = 'request') {
-  await enqueue({ id: crypto.randomUUID(), action: 'ask', cardId, prompt });
+  const id = crypto.randomUUID();
+  // Persist the requested destination before sending, including across suspension.
+  followRequestId = id;
+  await gm.storage.set(FOLLOW, id);
+  await enqueue({ id, action: 'ask', cardId, prompt });
   $('request').value = '';
   menu = false;
   status('Request saved. ChatGPT on your phone will prepare the response.');
-  await refresh();
+  await poll();
 }
 function showOutbox() {
   $('outbox').hidden = !queue.length;
@@ -263,6 +274,10 @@ function showOutbox() {
           guard(async () => {
             queue = queue.filter(q => q.id !== item.id);
             await gm.storage.set(OUTBOX, queue);
+            if (followRequestId === item.id) {
+              followRequestId = '';
+              await gm.storage.set(FOLLOW, '');
+            }
             showOutbox();
           });
         row.append(remove);
@@ -313,7 +328,7 @@ async function heartbeat() {
     connected,
     displayAccepted,
     cardId: current()?.id ?? null,
-    version: '1.3.0',
+    version: '1.5.0',
     error: null,
   });
 }
@@ -327,7 +342,26 @@ async function refresh() {
     if (rev !== generation || !running) return;
     const prior = current()?.id;
     cards = feed.cards ?? [];
+    refreshMs = Math.min(
+      30000,
+      Math.max(3000, (feed.refreshSeconds ?? 30) * 1000),
+    );
     let found = cards.findIndex(c => c.id === prior);
+    if (followRequestId) {
+      const reply = cards.findIndex(c =>
+        c.id.startsWith(`reply:${followRequestId}:`),
+      );
+      if (reply >= 0) {
+        found = reply;
+        if (
+          cards[reply].state === 'completed' ||
+          cards[reply].state === 'failed'
+        ) {
+          followRequestId = '';
+          await gm.storage.set(FOLLOW, '');
+        }
+      }
+    }
     // A waiting request becomes its own response without an extra tap.
     if (found < 0 && prior?.startsWith('reply:'))
       found = cards.findIndex(c =>
@@ -385,7 +419,7 @@ async function poll() {
     }
   }
   if (running && rev === generation)
-    timer = setTimeout(poll, linked ? 30000 : 3000);
+    timer = setTimeout(poll, linked && !followRequestId ? refreshMs : 3000);
 }
 async function connection() {
   const info = await gm.device.getInfo();
@@ -421,6 +455,7 @@ async function start() {
     }
     token = (await gm.storage.get(KEY)).value?.token ?? '';
     queue = (await gm.storage.get(OUTBOX)).value ?? [];
+    followRequestId = (await gm.storage.get(FOLLOW)).value ?? '';
     showOutbox();
     if (!token) {
       token = tokenValue();

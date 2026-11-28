@@ -3,6 +3,7 @@ import { Alert, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Native } from './native';
 import { request } from './services';
+import { ensureGlassesSession } from './glassesAutomation';
 import {
   Page,
   Heading,
@@ -144,7 +145,12 @@ export function GlassesScreen() {
         </Body>
         <Button
           title={t('Open MemoMind', 'افتح MemoMind')}
-          onPress={() => act(() => Native.openMemoMind())}
+          onPress={() =>
+            act(async () => {
+              await ensureGlassesSession();
+              await Native.openMemoMind();
+            })
+          }
           busy={busy}
         />
         {!device && (
@@ -163,7 +169,12 @@ export function GlassesScreen() {
             <Button
               title={t('Connect glasses companion', 'ربط رفيق النظارة')}
               busy={busy}
-              onPress={() => act(() => request('/wearables/link', { code }))}
+              onPress={() =>
+                act(async () => {
+                  await request('/wearables/link', { code });
+                  await ensureGlassesSession();
+                })
+              }
             />
           </>
         )}
@@ -183,29 +194,24 @@ export function GlassesScreen() {
       </Card>
       <Card>
         <Title>
-          {t('Companion while you wear them', 'رفيقك أثناء ارتدائها')}
+          {t('Automatic ChatGPT handoff', 'تسليم تلقائي إلى ChatGPT')}
         </Title>
         <Body muted>
           {t(
-            'Start a two-hour session so ChatGPT on this phone can respond while MemoMind is open. A quiet Android notification lets you stop at any time.',
-            'ابدأ جلسة لساعتين ليرد ChatGPT على هذا الهاتف أثناء فتح MemoMind. يمكنك إيقافها من إشعار أندرويد في أي وقت.',
+            'After linking, opening Nexus automatically enables a two-hour responsive window. Requests from the Nexus plugin start ChatGPT on this phone; saved answers return automatically. Outside this window, Android schedules background checks and delivery can be delayed.',
+            'بعد الربط، يفعّل فتح Nexus نافذة استجابة لساعتين تلقائيًا. تبدأ طلبات إضافة Nexus العمل على ChatGPT في هذا الهاتف وتعود الإجابات المحفوظة تلقائيًا. خارج النافذة، يجدول أندرويد الفحص في الخلفية وقد يتأخر التسليم.',
           )}
         </Body>
         <Button
           title={
-            session.data?.active
-              ? t('Stop glasses session', 'إيقاف جلسة النظارة')
-              : t(
-                  'Start session and open MemoMind',
-                  'ابدأ الجلسة وافتح MemoMind',
-                )
+            session.data?.automatic !== false
+              ? t('Pause fast handoff', 'إيقاف التسليم السريع مؤقتًا')
+              : t('Resume fast handoff', 'استئناف التسليم السريع')
           }
           busy={busy}
           onPress={() =>
             act(async () => {
-              const active = !!session.data?.active;
-              await Native.glassesSession(!active);
-              if (!active) await Native.openMemoMind();
+              await Native.glassesSession(session.data?.automatic === false);
             })
           }
         />
@@ -234,7 +240,10 @@ export function GlassesScreen() {
           secondary
           title={t('Disconnect this plugin', 'فصل هذه الإضافة')}
           onPress={() =>
-            act(() => request(`/wearables/${device.id}`, {}, 'DELETE'))
+            act(async () => {
+              await request(`/wearables/${device.id}`, {}, 'DELETE');
+              await Native.glassesSession(false);
+            })
           }
         />
       )}
