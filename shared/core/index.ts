@@ -114,6 +114,8 @@ export const dataSchemas = {
         .default("unverified"),
       entities: z.array(short).max(50).default([]),
       expiresAt: iso.nullable().optional(),
+      capture: z.object({ sessionId: uuid, sequence: z.number().int().nonnegative(),
+        durationMs: z.number().int().positive().max(60000), discontinuity: z.boolean() }).strict().optional(),
     })
     .strict(),
   task: z
@@ -143,7 +145,7 @@ export const dataSchemas = {
         .enum(["memomind", "import", "manual"])
         .default("manual"),
       analysisProvider: z
-        .enum(["memomind", "chatgpt_android", "none"])
+        .enum(["memomind", "chatgpt_android", "nexus_llm", "none"])
         .default("none"),
       dateKnown: z.boolean().default(false),
     })

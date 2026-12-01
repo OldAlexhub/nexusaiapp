@@ -51,10 +51,10 @@ export const kindLabels: Record<Kind, string> = {
 };
 export const fields: Record<Kind, Field[]> = {
   briefing: [
-    {key:"script",label:"Teleprompter script",type:"long"},
-    {key:"talkingPoints",label:"Talking points",type:"list"},
-    {key:"targetMinutes",label:"Speaking time (minutes)",type:"number"},
-    {key:"references",label:"Sources",type:"list"},
+    { key: "script", label: "Teleprompter script", type: "long" },
+    { key: "talkingPoints", label: "Talking points", type: "list" },
+    { key: "targetMinutes", label: "Speaking time (minutes)", type: "number" },
+    { key: "references", label: "Sources", type: "list" },
   ],
   memory: [
     {
@@ -246,7 +246,11 @@ export const fields: Record<Kind, Field[]> = {
   ],
   project: [
     { key: "repository", label: "Repository URL", type: "url" },
-    {key:'githubSyncEnabled',label:'Gather read-only GitHub updates automatically',type:'boolean'},
+    {
+      key: "githubSyncEnabled",
+      label: "Gather read-only GitHub updates automatically",
+      type: "boolean",
+    },
     { key: "architecture", label: "Architecture notes", type: "long" },
     { key: "nextAction", label: "Exact next action", type: "long" },
   ],

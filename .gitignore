@@ -84,3 +84,9 @@ artifacts/
 !.yarn/versions
 
 !.env.production.example
+
+# Reproducibly downloaded on-device model
+android/app/src/main/assets/speech/*.bin
+android/app/src/main/assets/speech/*.download
+android/app/src/debug/assets/
+android/app/src/debug/res/

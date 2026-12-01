@@ -28,6 +28,8 @@ try {
     & (Join-Path $env:JAVA_HOME 'bin\keytool.exe') -genkeypair -keystore $keyPath -storetype PKCS12 -storepass:env NEXUS_SIGNING_PASSWORD -keypass:env NEXUS_SIGNING_PASSWORD -alias $credentials.alias -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Nexus Life AI' -noprompt
     if ($LASTEXITCODE -ne 0) { throw 'Signing key generation failed.' }
   }
+  & node (Join-Path $appRoot 'scripts\prepare-speech.mjs')
+  if ($LASTEXITCODE -ne 0) { throw 'Speech model preparation failed.' }
   Push-Location (Join-Path $appRoot 'android')
   try {
     # Windows PowerShell treats compiler warnings on stderr as ErrorRecords when redirected.
@@ -40,7 +42,7 @@ try {
     } finally { $ErrorActionPreference = $buildPreference }
     if ($buildExitCode -ne 0) { throw "Release build failed ($buildExitCode)." }
   } finally { Pop-Location }
-  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.5.apk'
+  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.6.apk'
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
   Write-Output "Signed personal release: $output"

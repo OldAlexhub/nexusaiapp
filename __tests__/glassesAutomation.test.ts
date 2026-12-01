@@ -19,9 +19,9 @@ beforeEach(() => {
     items: [{ expires_at: new Date(Date.now() + 60000).toISOString() }],
   });
 });
-test('A linked visible app starts handoff automatically', async () => {
+test('Server inference never starts the obsolete Android ChatGPT handoff', async () => {
   await ensureGlassesSession();
-  expect(Native.glassesSession).toHaveBeenCalledWith(true);
+  expect(Native.glassesSession).not.toHaveBeenCalled();
 });
 test.each(['background', 'paused', 'disabled', 'unlinked', 'already-active'])(
   'Automatic handoff respects %s',

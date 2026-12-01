@@ -1,7 +1,7 @@
 {
   "id": "com.nexus.life.briefing",
   "name": "Nexus Life",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "entry": "index.html",
   "bridgeVersion": "2.0",
   "schemaVersion": 2,
@@ -37,6 +37,11 @@
         ]
       },
       "reason": "Turn pages and select actions using glasses controls."
+    },
+    {
+      "name": "audio.capture",
+      "required": false,
+      "reason": "Capture glasses audio after you start Day Capture; transcribe it on your phone."
     }
   ],
   "deviceRequirements": {

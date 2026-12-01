@@ -1,5 +1,7 @@
 # Nexus Life on MemoMind - version 1.5
 
+For version 1.6 use the [Nexus Day Capture guide](../../server/docs/NEXUS_DAY_CAPTURE.md). It replaces the ChatGPT setup below with server Nexus LLM and on-device transcription.
+
 For the complete arrival-day checklist, installation steps, everyday controls, automatic ChatGPT workflow and troubleshooting, use [MemoMind plugin 1.5 — setup and everyday use](MEMOMIND_PLUGIN_1.5_GUIDE.md).
 
 The Android app, server and MemoMind developer plugin work together. The Android APK alone does not install software into the glasses.

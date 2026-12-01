@@ -30,7 +30,7 @@ class NexusGlassesService:Service() {
   manager.createNotificationChannel(NotificationChannel("nexus-glasses","Glasses companion",NotificationManager.IMPORTANCE_LOW))
   val open=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
   val stop=PendingIntent.getService(this,1,Intent(this,NexusGlassesService::class.java).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-  startForeground(ID,NotificationCompat.Builder(this,"nexus-glasses").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Nexus glasses companion").setContentText("Ready for requests while MemoMind is open. Ends after two hours.").setContentIntent(open).setOngoing(true).setSilent(true).addAction(0,"Stop",stop).build())
+  startForeground(ID,NotificationCompat.Builder(this,"nexus-glasses").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Nexus glasses companion").setContentText("On-device speech recognition is available to MemoMind. Ends after two hours.").setContentIntent(open).setOngoing(true).setSilent(true).addAction(0,"Stop",stop).build())
   if(alive.compareAndSet(false,true)) {
    until=System.currentTimeMillis()+2*60*60*1000L
    handler.postDelayed({stopSelf()},2*60*60*1000L)

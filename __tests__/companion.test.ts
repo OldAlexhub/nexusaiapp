@@ -34,7 +34,6 @@ jest.mock('../src/services', () => {
   return { request: jest.fn(), read: jest.fn(), ApiError };
 });
 import { Native, cached, saveCache } from '../src/native';
-import { inferCompanion } from '../src/inference';
 import { request, read, ApiError } from '../src/services';
 import { useApp } from '../src/state';
 import {
@@ -115,104 +114,32 @@ beforeEach(async () => {
   });
   (read as jest.Mock).mockResolvedValue({ items: [] });
 });
-test('A natural request selects the account model, enables research and saves the result without module selectors', async () => {
-  await sendCompanion('Plan a date night');
-  await processCompanion();
-  expect(infer).toHaveBeenCalledTimes(1);
-  const call = JSON.parse(infer.mock.calls[0][0]);
-  expect(call.model).toBe('test-model');
-  expect(call.tools).toContainEqual({ type: 'web_search' });
-  expect(useCompanion.getState().items[0].status).toBe('completed');
+test('Natural requests transfer to the durable Nexus queue without ChatGPT authorization', async () => {
+  (Native.chatAccounts as jest.Mock).mockResolvedValueOnce('{"accounts":[]}');
+  await sendCompanion('Plan a date night'); await processCompanion();
+  expect(infer).not.toHaveBeenCalled(); expect(Native.chatAccounts).not.toHaveBeenCalled();
+  expect(requestMock.mock.calls.some(([p]) => p.endsWith('/execute'))).toBe(true);
   expect(await cached('companion-outbox')).toEqual([]);
-  expect(
-    requestMock.mock.calls.find(([p]) => p.endsWith('/finish'))[1].webSearched,
-  ).toBe(true);
+  expect(useCompanion.getState().items[0].status).toBe('queued');
 });
-test('A lost save response retries the persisted output without another ChatGPT request', async () => {
-  const base = requestMock.getMockImplementation()!;
-  let fail = true;
+test('A lost enqueue response retains the same request ID and retries safely', async () => {
+  const base = requestMock.getMockImplementation()!; let fail = true;
   requestMock.mockImplementation(async (path, body) => {
-    if (path.endsWith('/finish') && fail) {
-      fail = false;
-      throw new Error('Connection lost');
-    }
+    if (path.endsWith('/execute') && fail) { fail = false; throw new Error('Connection lost'); }
     return base(path, body);
   });
-  await sendCompanion('Remember the pickup');
-  await processCompanion();
-  expect((await cached<any[]>('companion-outbox'))?.[0].finished.text).toBe(
-    'A useful plan',
-  );
+  const id = await sendCompanion('Remember the pickup'); await processCompanion();
   const pending = (await cached<any[]>('companion-outbox'))!;
-  expect(pending[0].failed).toBe(false);
-  expect(pending[0].retryAt).toBeGreaterThan(Date.now());
-  await processCompanion();
-  expect(infer).toHaveBeenCalledTimes(1);
-  await saveCache(
-    'companion-outbox',
-    pending.map(p => ({ ...p, retryAt: 0 })),
-  );
-  await processCompanion();
-  expect(infer).toHaveBeenCalledTimes(1);
-  expect(useCompanion.getState().items[0].status).toBe('completed');
-});
-test('Invalid structured work is repaired once with current context before any result is treated as saved', async () => {
-  const base = requestMock.getMockImplementation()!;
-  let invalid = true;
-  requestMock.mockImplementation(async (path, body) => {
-    if (path.endsWith('/finish') && invalid) {
-      invalid = false;
-      throw new ApiError(422, 'Invalid input', [
-        { path: ['data', 'minutes'], message: 'Required' },
-      ]);
-    }
-    return base(path, body);
-  });
-  await sendCompanion('Teach me probability');
-  await processCompanion();
-  expect(infer).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(infer.mock.calls[1][0]).instructions).toContain(
-    'Nexus rejected the prior batch',
-  );
-  expect(useCompanion.getState().items[0].status).toBe('completed');
-});
-test('An unsupported search tool is disclosed and never presented as successful research', async () => {
-  infer
-    .mockRejectedValueOnce(new Error('WEB_SEARCH_UNAVAILABLE: unavailable'))
-    .mockResolvedValueOnce(
-      JSON.stringify({
-        text: 'Live search is unavailable; here is an unverified draft.',
-        toolCalls: [],
-        webSearched: false,
-        citations: [],
-      }),
-    );
-  await sendCompanion('Research venues');
-  await processCompanion();
-  expect(
-    JSON.parse(infer.mock.calls[1][0]).tools.some(
-      (t: any) => t.type === 'web_search',
-    ),
-  ).toBe(false);
-  const saved = requestMock.mock.calls.find(([p]) => p.endsWith('/finish'))[1];
-  expect(saved.webSearched).toBe(false);
-  expect(saved.text).toContain('unverified');
-});
-test('Requests survive missing ChatGPT authorization and remain visible for continuation', async () => {
-  (Native.chatAccounts as jest.Mock).mockResolvedValueOnce(
-    JSON.stringify({ accounts: [] }),
-  );
-  await sendCompanion('Prepare my meeting');
-  await processCompanion();
-  await refreshCompanion();
+  expect(pending[0].id).toBe(id); expect(pending[0].failed).toBe(false);
+  await saveCache('companion-outbox', pending.map(p => ({ ...p, retryAt: 0 })));
+  await processCompanion(); expect(await cached('companion-outbox')).toEqual([]);
+  expect(requestMock.mock.calls.filter(([p]) => p === '/companion/runs').every(([, b]) => b.id === id)).toBe(true);
   expect(infer).not.toHaveBeenCalled();
-  expect((await cached<any[]>('companion-outbox'))?.[0].prompt).toBe(
-    'Prepare my meeting',
-  );
-  expect(useCompanion.getState().items[0].status).toBe('failed');
-  await resumeAfterChatGptSignIn();
-  expect(infer).toHaveBeenCalledTimes(1);
-  expect(await cached('companion-outbox')).toEqual([]);
+});
+test('Server readiness and completed history are reflected without a phone model catalog', async () => {
+  (read as jest.Mock).mockImplementation(async (path: string) => path === '/ai/provider' ? { ready: true } : { items: [{ id: 'saved', status: 'completed', response: 'Ready' }] });
+  await refreshCompanion(); expect(useCompanion.getState().authorized).toBe(true);
+  expect(useCompanion.getState().items[0].response).toBe('Ready'); expect(Native.chatModels).not.toHaveBeenCalled();
 });
 test('Temporary retries are bounded and invalid work requires attention', () => {
   expect(companionRetry(new Error('Connection aborted'), 3, 100).retryAt).toBe(
@@ -288,83 +215,4 @@ test('Multiple shared meeting results survive offline and acknowledging one neve
   );
   await removeMeeting(a.shareId);
   expect((await pendingMeetings()).map(v => v.shareId)).toEqual([b.shareId]);
-});
-test('Companion gathers saved context using matched call IDs before producing a save', async () => {
-  const output = [
-    { type: 'reasoning', encrypted_content: 'synthetic' },
-    {
-      type: 'function_call',
-      name: 'consult_nexus',
-      call_id: 'call-1',
-      arguments: '{"kind":"learning"}',
-    },
-  ];
-  infer
-    .mockResolvedValueOnce(
-      JSON.stringify({
-        text: '',
-        output,
-        toolCalls: [
-          {
-            tool: 'consult_nexus',
-            callId: 'call-1',
-            parameters: { kind: 'learning' },
-          },
-        ],
-        citations: [
-          {
-            url: 'https://example.org/a',
-            title: 'Source',
-            start_index: 0,
-            end_index: 1,
-          },
-        ],
-        webSearched: true,
-      }),
-    )
-    .mockResolvedValueOnce(
-      JSON.stringify({
-        text: 'Continue this lesson',
-        toolCalls: [],
-        citations: [],
-        webSearched: false,
-      }),
-    );
-  requestMock.mockResolvedValue({
-    records: [{ title: 'Actual saved lesson' }],
-  });
-  const answer = await inferCompanion(
-    'test',
-    [],
-    [],
-    'Gather context',
-    'run-1',
-    () => {},
-  );
-  expect(requestMock).toHaveBeenCalledWith('/companion/runs/run-1/consult', {
-    kind: 'learning',
-  });
-  const second = JSON.parse(infer.mock.calls[1][0]);
-  expect(second.input).toContainEqual({
-    type: 'function_call_output',
-    call_id: 'call-1',
-    output: JSON.stringify({ records: [{ title: 'Actual saved lesson' }] }),
-  });
-  expect(answer.webSearched).toBe(true);
-  expect(answer.citations[0].start_index).toBeUndefined();
-});
-test('A mixed gather and write answer makes no changes', async () => {
-  infer.mockResolvedValueOnce(
-    JSON.stringify({
-      output: [],
-      toolCalls: [
-        { tool: 'consult_nexus', callId: 'x', parameters: { kind: 'family' } },
-        { tool: 'organize_life', parameters: { records: [] } },
-      ],
-    }),
-  );
-  await expect(
-    inferCompanion('test', [], [], '', 'run', () => {}),
-  ).rejects.toThrow('Gather context');
-  expect(requestMock).not.toHaveBeenCalled();
 });

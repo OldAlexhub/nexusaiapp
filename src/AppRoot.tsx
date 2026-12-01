@@ -67,6 +67,7 @@ import { LearningScreen, ReviewScreen } from './Learning';
 import { ReadyForYou } from './ReadyForYou';
 import { QuranScreen } from './Quran';
 import { GlassesScreen } from './Glasses';
+import { MomentsScreen } from './Moments';
 import { resumeCompanion, sendCompanion, useCompanion } from './companion';
 import { ensureGlassesSession } from './glassesAutomation';
 import {
@@ -119,7 +120,7 @@ function PersonalConnection() {
       {error ? (
         <Body muted style={{ marginTop: 18 }}>
           If this is a reinstalled app, open a fresh phone pairing link from
-          your Nexus dashboard. Your saved information and ChatGPT connection
+          your Nexus dashboard. Your saved information and Nexus connection
           remain separate.
         </Body>
       ) : null}
@@ -332,6 +333,7 @@ function TodayScreen({ navigation: nav }: any) {
         />
       </Card>
       <DuaaCard onOpen={() => nav.navigate('Worship')} />
+      <Button title={t('Moments & follow-ups', 'اللحظات والمتابعات')} secondary onPress={() => nav.navigate('Moments')} />
       <ReadyForYou navigation={nav} />
       <Button
         title={t(
@@ -493,7 +495,7 @@ function Root() {
         void processMeetingInbox()
           .catch(() => {})
           .then(() => resumeCompanion());
-    }, 45000);
+    }, 5000);
     return () => {
       disposed = true;
       app.remove();
@@ -582,6 +584,7 @@ function Root() {
           />
           <Stack.Screen name="Settings" component={SettingsScreen} />
           <Stack.Screen name="Glasses" component={GlassesScreen} />
+          <Stack.Screen name="Moments" component={MomentsScreen} />
           <Stack.Screen
             name="Sync"
             component={SyncScreen}

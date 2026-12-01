@@ -26,7 +26,7 @@
           In Nexus on your phone, open Settings → Glasses and enter this code.
         </p>
         <output id="pair-code"></output>
-        <p>Your account and ChatGPT sign-in stay on your phone.</p>
+        <p>Your Nexus LLM key stays on your server.</p>
       </section>
       <section id="companion" hidden>
         <div class="preview">
@@ -48,6 +48,19 @@
           Tap: next page · double tap: actions · hold: close display.<br />In
           actions, tap to choose and double tap to confirm.
         </p>
+        <section aria-label="Day Capture">
+          <h2>Day Capture</h2>
+          <p>First open Nexus ? Glasses ? Start on-device transcription. Then start here. Audio stays on your phone; only the transcript goes to your Nexus assistant.</p>
+          <label for="capture-classification">This conversation is</label>
+          <select id="capture-classification"><option value="personal">Personal</option><option value="family">Family</option><option value="professional">Work</option></select>
+          <label for="capture-language">Spoken language</label>
+          <select id="capture-language"><option value="auto">Detect language</option><option value="en">English</option><option value="ar">Arabic</option></select>
+          <p id="capture-status" role="status">Stopped ? start when people know you are recording.</p>
+          <button id="capture-start" type="button">Start Day Capture</button>
+          <button id="capture-stop" type="button" disabled>Stop recording</button>
+          <button id="capture-retry" type="button" class="secondary">Retry saved audio</button>
+          <p class="caption">Keep both apps running. MemoMind or Android may end a session. Capture pauses if ten minutes of audio are waiting; saved audio stays on this phone until its transcript is accepted.</p>
+        </section>
         <form id="ask-form">
           <label for="request">Ask your companion</label>
           <div class="compose">
@@ -88,7 +101,7 @@
       </section>
       <button id="retry" class="secondary" hidden>Reconnect</button>
       <footer>
-        MemoMind handles native recording and AI. Nexus connects your plans,
+        Day Capture uses on-device transcription. Nexus connects your memories,
         learning and follow-through.
       </footer>
     </main>

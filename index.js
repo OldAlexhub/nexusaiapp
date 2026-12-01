@@ -7,6 +7,7 @@ import App from './App';
 import { name as appName } from './app.json';
 
 AppRegistry.registerComponent(appName, () => App);
+AppRegistry.registerHeadlessTask('NexusCaptureTask', () => require('./src/captureBridge').captureBackgroundTask);
 AppRegistry.registerHeadlessTask(
   'NexusCompanionTask',
   () => require('./src/background').backgroundCompanion,

@@ -13,7 +13,6 @@ import { modules, classifications } from '../shared/core/index';
 import { Native, saveCache, cached } from './native';
 import { read, request, synchronize, refreshPending } from './services';
 import { useApp } from './state';
-import { resumeAfterChatGptSignIn } from './companion';
 import {
   Page,
   Heading,
@@ -123,27 +122,10 @@ export function SettingsScreen({ navigation }: any) {
       queryKey: ['native-status'],
       queryFn: async () => JSON.parse(await Native.status()),
     }),
-    accounts = useQuery({
-      queryKey: ['chatAccounts'],
-      queryFn: async () => JSON.parse(await Native.chatAccounts()),
-    }),
+    provider = useQuery({ queryKey: ['ai-provider'], queryFn: () => read('/ai/provider') }),
     [editing, setEditing] = useState(false),
     [form, setForm] = useState<any>(null),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [accountNotice, setAccountNotice] = useState('');
-  const [model, setModel] = useState('');
-  const activeAccount = accounts.data?.accounts.find(
-    (a: any) => a.active && a.authorized,
-  );
-  const models = useQuery({
-    queryKey: ['chatModels', activeAccount?.clientId],
-    queryFn: async () => JSON.parse(await Native.chatModels()),
-    enabled: !!activeAccount,
-  });
-  useEffect(() => {
-    cached<string>('companion-model').then(v => setModel(v ?? ''));
-  }, []);
+    [error, setError] = useState('');
   const save = useMutation({
     mutationFn: () =>
       request(
@@ -173,32 +155,6 @@ export function SettingsScreen({ navigation }: any) {
       setEditing(false);
     },
   });
-  async function authorize(id: string | null) {
-    setBusy(true);
-    setError('');
-    try {
-      const result = JSON.parse(await Native.chatAuthorize(id));
-      const ready = result.accounts?.some((a: any) => a.active && a.authorized);
-      if (ready) void resumeAfterChatGptSignIn().catch(() => {});
-      cache.invalidateQueries({ queryKey: ['chatAccounts'] });
-      cache.invalidateQueries({ queryKey: ['chatModels'] });
-      setAccountNotice(
-        ready
-          ? t(
-              'Connected. Your companion is ready to plan, research and learn with you.',
-              'تم الاتصال. رفيقك جاهز للتخطيط والبحث والتعلم معك.',
-            )
-          : t(
-              'Your identity is connected, but ChatGPT plan access was not granted. Continue with ChatGPT to enable it.',
-              'تم ربط هويتك، لكن لم يُمنح إذن استخدام خطة ChatGPT. تابع تسجيل الدخول لمنح الإذن.',
-            ),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
   async function permission() {
     if (Platform.OS === 'android' && Number(Platform.Version) >= 33)
       await PermissionsAndroid.request(
@@ -233,122 +189,11 @@ export function SettingsScreen({ navigation }: any) {
         />
       </Card>
       <Card>
-        <Title>ChatGPT</Title>
-        {activeAccount && (
-          <Select
-            label={t('Model preference', 'تفضيل النموذج')}
-            value={model}
-            options={[
-              {
-                value: '',
-                label: t('Automatic · recommended', 'تلقائي · موصى به'),
-              },
-              ...(models.data?.models ?? [])
-                .filter((m: any) => m.visibility === 'list')
-                .map((m: any) => ({
-                  value: m.slug,
-                  label: m.display_name ?? m.slug,
-                })),
-            ]}
-            onChange={v => {
-              setModel(v);
-              void saveCache('companion-model', v);
-            }}
-          />
-        )}
-        <Body muted>
-          {t(
-            'Sign in using your account in the system browser. Credentials and inference stay here on Android.',
-            'سجل الدخول بحسابك في متصفح النظام. بيانات الدخول وطلبات الذكاء الاصطناعي تبقى هنا على أندرويد.',
-          )}
-        </Body>
-        {accountNotice && (
-          <Body style={{ marginVertical: 12 }}>{accountNotice}</Body>
-        )}
-        {accounts.data?.accounts.map((a: any) => (
-          <View key={a.clientId} style={{ marginTop: 20 }}>
-            <Body style={{ fontWeight: '600' }}>{a.email || a.subject}</Body>
-            <Body muted style={{ fontSize: 12 }}>
-              {a.clientId.slice(0, 18)}…
-            </Body>
-            <Tag
-              text={
-                a.authorized
-                  ? a.active
-                    ? t('Active', 'نشط')
-                    : t('Authorized', 'مصرّح')
-                  : t('Sign-in required', 'يلزم تسجيل الدخول')
-              }
-            />
-            {!a.active && a.authorized && (
-              <Button
-                title={t('Use this account', 'استخدم هذا الحساب')}
-                secondary
-                onPress={() =>
-                  Native.chatSelect(a.clientId).then(() =>
-                    cache.invalidateQueries(),
-                  )
-                }
-              />
-            )}
-            <Button
-              title={t('Continue with ChatGPT', 'المتابعة مع ChatGPT')}
-              busy={busy}
-              secondary
-              onPress={() => authorize(a.clientId)}
-            />
-            {a.authorized && (
-              <Button
-                title={t('Disconnect account', 'فصل الحساب')}
-                secondary
-                onPress={async () => {
-                  try {
-                    const r = JSON.parse(
-                      await Native.chatDisconnect(a.clientId),
-                    );
-                    setAccountNotice(
-                      r.remoteRevocationConfirmed
-                        ? t(
-                            'Session revoked and credentials removed.',
-                            'أُلغيت الجلسة وحُذفت بيانات الدخول.',
-                          )
-                        : t(
-                            'Local credentials removed. Remote revocation was not confirmed; disconnect Nexus in ChatGPT Settings.',
-                            'حُذفت بيانات الدخول محلياً. لم يتأكد الإلغاء عن بُعد؛ افصل Nexus من إعدادات ChatGPT.',
-                          ),
-                    );
-                    cache.invalidateQueries();
-                  } catch (e) {
-                    setError((e as Error).message);
-                  }
-                }}
-              />
-            )}
-          </View>
-        ))}
-        <Button
-          title={t('Continue with ChatGPT', 'المتابعة مع ChatGPT')}
-          busy={busy}
-          onPress={() =>
-            authorize(
-              activeAccount?.clientId ??
-                accounts.data?.accounts?.[0]?.clientId ??
-                null,
-            )
-          }
-        />
-        {busy && (
-          <Button
-            title={t('Cancel sign-in', 'إلغاء تسجيل الدخول')}
-            secondary
-            onPress={() => Native.chatCancel()}
-          />
-        )}
-        <Button
-          title={t('Manage ChatGPT usage', 'إدارة استخدام ChatGPT')}
-          secondary
-          onPress={() => Linking.openURL('https://chatgpt.com/settings/usage')}
-        />
+        <Title>Nexus LLM</Title>
+        <Tag text={provider.data?.ready ? t('Connected', 'متصل') : t('Server setup required', 'يلزم إعداد الخادم')} />
+        <Body muted>{t('Your mylife assistant runs on your Nexus server. Your key stays on the server; requests continue when this app closes.', 'يعمل مساعدك mylife على خادم Nexus. يبقى مفتاحك على الخادم وتستمر معالجة الطلبات عند إغلاق التطبيق.')}</Body>
+        <ErrorBox error={provider.error} />
+        <Button title={t('Refresh connection', 'تحديث الاتصال')} secondary onPress={() => provider.refetch()} />
       </Card>
       <Card>
         <Title>{t('MemoMind & reminders', 'MemoMind والتذكيرات')}</Title>
@@ -429,6 +274,7 @@ export function SettingsScreen({ navigation }: any) {
               } catch (e: any) {
                 if (e.status !== 401) throw e;
               }
+              await Native.captureService(false);
               await Native.signOut();
               state.set({ session: null });
               cache.clear();
@@ -544,14 +390,14 @@ export function SettingsScreen({ navigation }: any) {
           ))}
           <Body muted>
             {t(
-              'Android schedules background checks when network and battery allow. No microphone or continuous listening is used.',
-              'يجدول أندرويد العمل عند توفر الشبكة والبطارية. لا يستخدم الميكروفون أو الاستماع المستمر.',
+              'Android schedules background checks when network and battery allow. Start or stop optional Day Capture from Glasses.',
+              'يجدول أندرويد العمل عند توفر الشبكة والبطارية. ابدأ أو أوقف تسجيل اليوم الاختياري من شاشة النظارة.',
             )}
           </Body>
           <Body muted style={{ marginBottom: 18 }}>
             {t(
               'For additional background context, both a classification and module must be checked. Restricted records are never included automatically.',
-              'يمكن إرسال التصنيفات والوحدات المحددة فقط إلى ChatGPT. لا تختَر بيانات العمل السرية إلا بإذن.',
+              'يمكن إرسال التصنيفات والوحدات المحددة فقط إلى Nexus LLM. لا تختَر بيانات العمل السرية إلا بإذن.',
             )}
           </Body>
           {classifications.map(value => (

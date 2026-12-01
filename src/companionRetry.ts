@@ -1,7 +1,7 @@
 export function companionRetry(error: any, attempts: number, now = Date.now()) {
   const message = String(error?.message ?? '');
   if (
-    /connect ChatGPT|ChatGPT authorization|sign.in|account.*renew|authorization.*renew/i.test(
+    /connect Nexus|sign.in|account.*renew|authorization.*renew/i.test(
       message,
     )
   )
@@ -10,7 +10,7 @@ export function companionRetry(error: any, attempts: number, now = Date.now()) {
       pauseReason: 'authorization',
       attempts,
       retryAt: 0,
-      phase: 'Waiting for ChatGPT sign-in',
+      phase: 'Waiting for Nexus sign-in',
     };
   const temporary =
     [408, 429, 500, 502, 503, 504].includes(error?.status) ||

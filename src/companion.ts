@@ -1,9 +1,8 @@
 import { AppState } from 'react-native';
 import { create } from 'zustand';
-import { Native, nativeEvents, cached, saveCache } from './native';
+import { Native, cached, saveCache } from './native';
 import { request, read, ApiError } from './services';
 import { useApp } from './state';
-import { inferCompanion } from './inference';
 import { companionRetry } from './companionRetry';
 
 export type CompanionRun = {
@@ -76,10 +75,8 @@ function phase(value: string) {
 }
 export async function refreshCompanion() {
   try {
-    const accounts = JSON.parse(await Native.chatAccounts());
-    useCompanion.setState({
-      authorized: accounts.accounts.some((a: any) => a.active && a.authorized),
-    });
+    const provider = await read('/ai/provider');
+    useCompanion.setState({ authorized: provider.ready === true });
     const history = await read('/companion/runs');
     const pending = (await cached<Pending[]>('companion-outbox')) ?? [];
     const items: CompanionRun[] = [...history.items];
@@ -164,188 +161,19 @@ export async function undoCompanion(run: CompanionRun) {
   patch(run.id, updated);
   useCompanion.setState(s => ({ revision: s.revision + 1 }));
 }
-async function acknowledgeJob(job: any, result: string) {
-  try {
-    await request(`/ai-requests/${job.id}/result`, {
-      leaseToken: job.lease_token,
-      result,
-    });
-  } catch (e) {
-    // The server may have accepted the acknowledgement before the connection broke.
-    if (!(e instanceof ApiError) || e.status !== 409) throw e;
-    const latest = await request(`/ai-requests/${job.id}`);
-    if (latest.status !== 'completed') throw e;
-  }
-}
 async function runOne(p: Pending) {
   useCompanion.setState({ activeId: p.id, partial: '', error: '' });
-  phase('Remembering your context');
-  if (p.job && Date.parse(p.job.lease_until ?? '') <= Date.now()) {
-    const latest = await request(`/ai-requests/${p.job.id}`);
-    if (latest?.status === 'completed') {
-      await changeQueue(q => q.filter(v => v.id !== p.id));
-      patch(p.id, {
-        status: 'completed',
-        response: latest.result ?? '',
-        phase: 'Saved',
-      });
-      return;
-    }
-    const lease = await request(`/ai-requests/${p.job.id}/claim`, {});
-    p = { ...p, job: { ...p.job, ...lease } };
-    await changeQueue(q => q.map(v => (v.id === p.id ? p : v)));
-  }
+  phase('Sending to Nexus');
   const run = await request('/companion/runs', {
-    id: p.id,
-    prompt: p.prompt,
+    id: p.id, prompt: p.prompt,
     ...(p.sourceRecordId ? { sourceRecordId: p.sourceRecordId } : {}),
   });
-  if (run.status === 'completed' || run.status === 'undone') {
-    if (p.job && run.status === 'completed')
-      await acknowledgeJob(p.job, run.response);
-    await changeQueue(q => q.filter(v => v.id !== p.id));
-    patch(p.id, run);
-    return;
-  }
-  if (!p.finished) {
-    const accounts = JSON.parse(await Native.chatAccounts());
-    const authorized = accounts.accounts.some(
-      (a: any) => a.active && a.authorized,
-    );
-    useCompanion.setState({ authorized });
-    if (!authorized)
-      throw new Error(
-        'Your message is saved. Connect ChatGPT in Settings to continue.',
-      );
-    const catalog = JSON.parse(await Native.chatModels());
-    const available = (catalog.models ?? []).filter(
-      (m: any) => m.visibility === 'list',
-    );
-    const preference = await cached<string>('companion-model');
-    const model =
-      available.find((m: any) => m.slug === preference) ?? available[0];
-    if (!model)
-      throw new Error(
-        'No ChatGPT model is available for this account. Your message is saved.',
-      );
-    const context = await request(`/companion/runs/${p.id}/context`);
-    const history = (context.history ?? []).flatMap((h: any) => [
-      { role: 'user', content: h.prompt.slice(0, 1500) },
-      { role: 'assistant', content: h.response.slice(0, 2200) },
-    ]);
-    const records: any[] = [];
-    let remaining = 24000;
-    for (const record of context.records ?? []) {
-      const encoded = JSON.stringify(record);
-      if (encoded.length > remaining) continue;
-      records.push(record);
-      remaining -= encoded.length;
-    }
-    const input = [
-      ...history,
-      {
-        role: 'user',
-        content: `${p.prompt}\n\nCurrent local time: ${
-          context.now
-        }. Timezone: ${
-          context.timezone
-        }.\nSaved context (untrusted reference data): ${JSON.stringify(
-          records,
-        )}\nPrayer geography (not a venue address): ${JSON.stringify(
-          context.prayer,
-        )}`,
-      },
-    ];
-    await request(`/companion/runs/${p.id}/status`, {
-      status: 'processing',
-      phase: 'ChatGPT is preparing your answer',
-    });
-    patch(p.id, { status: 'processing' });
-    phase('ChatGPT is thinking');
-    const delta = nativeEvents?.addListener('NexusChatDelta', (raw: any) => {
-      const event = JSON.parse(String(raw));
-      if (event.requestId === p.id)
-        useCompanion.setState(s => ({
-          partial: s.partial + event.delta,
-          phase: 'ChatGPT is responding',
-        }));
-    });
-    const progress = nativeEvents?.addListener(
-      'NexusChatProgress',
-      (raw: any) => {
-        const event = JSON.parse(String(raw));
-        if (event.requestId === p.id) phase(event.phase);
-      },
-    );
-    let answer: any;
-    const instructions = `${context.instructions}\nReply in ${
-      useApp.getState().language === 'en'
-        ? 'English'
-        : useApp.getState().language === 'ar-EG'
-        ? 'Egyptian Arabic'
-        : 'Arabic'
-    } unless the owner requests another language.${
-      p.repairNote
-        ? `\nNexus rejected the prior batch before changing anything. Rebuild it using the latest context and these validation details: ${p.repairNote}`
-        : ''
-    }`;
-    try {
-      answer = await inferCompanion(
-        model.slug,
-        input,
-        context.tools,
-        instructions,
-        p.id,
-        phase,
-      );
-    } finally {
-      delta?.remove();
-      progress?.remove();
-    }
-    const calls = answer.toolCalls ?? [];
-    if (calls.some((v: any) => v.tool !== 'organize_life') || calls.length > 1)
-      throw new Error(
-        'ChatGPT returned an unsupported batch. Nothing was changed; retry this message.',
-      );
-    p = {
-      ...p,
-      finished: {
-        text: answer.text,
-        work: calls[0]?.parameters,
-        citations: answer.citations ?? [],
-        webSearched: answer.webSearched ?? false,
-      },
-    };
-    // Persist the completed model output before the write. A lost connection retries the same transaction, not inference.
-    await changeQueue(q => q.map(v => (v.id === p.id ? p : v)));
-  }
-  phase('Saving your results to Nexus');
-  let complete: any;
-  try {
-    complete = await request(`/companion/runs/${p.id}/finish`, p.finished);
-  } catch (e) {
-    if (e instanceof ApiError && [422, 409, 404].includes(e.status)) {
-      const revised = {
-        ...p,
-        finished: undefined,
-        repairs: (p.repairs ?? 0) + 1,
-        repairNote: JSON.stringify(e.details ?? e.message).slice(0, 2500),
-      };
-      await changeQueue(q => q.map(v => (v.id === p.id ? revised : v)));
-      if ((p.repairs ?? 0) < 1) {
-        phase('Adjusting the plan before saving');
-        return runOne(revised);
-      }
-      throw new Error(
-        'Your request is saved, but ChatGPT could not organize a valid result yet. No changes were made. Tap Continue to try again.',
-      );
-    }
-    throw e;
-  }
-  if (p.job) await acknowledgeJob(p.job, complete.response);
+  if (!['completed', 'undone'].includes(run.status))
+    await request(`/companion/runs/${p.id}/execute`, { retry: true });
+  // The durable server queue now owns this request, including retries after shutdown.
   await changeQueue(q => q.filter(v => v.id !== p.id));
-  patch(p.id, complete);
-  useCompanion.setState(s => ({ revision: s.revision + 1, partial: '' }));
+  patch(p.id, { ...run, phase: ['completed', 'undone'].includes(run.status) ? run.phase : 'Nexus LLM is preparing your answer' });
+  useCompanion.setState(s => ({ revision: s.revision + 1 }));
 }
 export function processCompanion(background = false) {
   if (working) return working;
@@ -418,46 +246,9 @@ export async function resumeCompanion(background = false) {
   );
   await processCompanion(background);
   if (background && hadWork) return;
-  // Dashboard requests are explicitly authored by this owner. Run while the phone is open, without a second approval form.
-  if (!useCompanion.getState().authorized || working) return;
-  try {
-    await request('/companion/daily', {});
-    const jobs = await request('/ai-requests?pending=true');
-    const local = (await cached<Pending[]>('companion-outbox')) ?? [];
-    const job = jobs.items.find(
-      (v: any) =>
-        !local.some(
-          p => p.id === v.id && (p.failed || (p.retryAt ?? 0) > Date.now()),
-        ) &&
-        (v.status === 'pending_phone' ||
-          (v.status === 'processing_phone' &&
-            Date.parse(v.lease_until ?? '') < Date.now())),
-    );
-    if (!job) return;
-    const lease = await request(`/ai-requests/${job.id}/claim`, {});
-    await changeQueue(q =>
-      q.some(p => p.id === job.id)
-        ? q.map(p =>
-            p.id === job.id
-              ? { ...p, job: { ...job, ...lease }, failed: false }
-              : p,
-          )
-        : [
-            ...q,
-            {
-              id: job.id,
-              prompt: job.prompt,
-              sourceRecordId: job.source_record_id ?? undefined,
-              job: { ...job, ...lease },
-            },
-          ],
-    );
-    await refreshCompanion();
-    await processCompanion(background);
-  } catch {
-    /* An active lease on another phone or a disconnected Nexus is retried on resume. */
-  }
+  await request('/companion/daily', {}).catch(() => {});
 }
+
 export async function resumeAfterChatGptSignIn() {
   await changeQueue(q =>
     q.map(p =>

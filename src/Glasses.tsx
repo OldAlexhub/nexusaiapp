@@ -1,3 +1,4 @@
+import { useCapture, startCaptureBridge, stopCaptureBridge } from './captureBridge';
 import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -61,6 +62,7 @@ export function GlassesButton({
   );
 }
 export function GlassesScreen() {
+  const capture = useCapture();
   const t = useT(),
     cache = useQueryClient(),
     [code, setCode] = useState(''),
@@ -193,28 +195,16 @@ export function GlassesScreen() {
         )}
       </Card>
       <Card>
-        <Title>
-          {t('Automatic ChatGPT handoff', 'تسليم تلقائي إلى ChatGPT')}
-        </Title>
-        <Body muted>
-          {t(
-            'After linking, opening Nexus automatically enables a two-hour responsive window. Requests from the Nexus plugin start ChatGPT on this phone; saved answers return automatically. Outside this window, Android schedules background checks and delivery can be delayed.',
-            'بعد الربط، يفعّل فتح Nexus نافذة استجابة لساعتين تلقائيًا. تبدأ طلبات إضافة Nexus العمل على ChatGPT في هذا الهاتف وتعود الإجابات المحفوظة تلقائيًا. خارج النافذة، يجدول أندرويد الفحص في الخلفية وقد يتأخر التسليم.',
-          )}
-        </Body>
-        <Button
-          title={
-            session.data?.automatic !== false
-              ? t('Pause fast handoff', 'إيقاف التسليم السريع مؤقتًا')
-              : t('Resume fast handoff', 'استئناف التسليم السريع')
-          }
-          busy={busy}
-          onPress={() =>
-            act(async () => {
-              await Native.glassesSession(session.data?.automatic === false);
-            })
-          }
-        />
+        <Title>{t('Nexus on your glasses', 'Nexus على نظارتك')}</Title>
+        <Body muted>{t('Requests go directly to your Nexus server and answers return to the plugin automatically. Start Day Capture in the MemoMind plugin to transcribe on this phone and organize memories and follow-ups.', 'تصل طلباتك مباشرة إلى خادم Nexus وتعود الإجابات إلى الإضافة تلقائيًا. ابدأ تسجيل اليوم في إضافة MemoMind لتحويل الصوت إلى نص على هذا الهاتف وتنظيم الذكريات والمتابعات.')}</Body>
+      </Card>
+      <Card>
+        <Title>{t('On-device transcription', 'تحويل الصوت إلى نص على الهاتف')}</Title>
+        <Body>{capture.phase}</Body>
+        <Body muted>{t('Start here, then open Day Capture in the MemoMind plugin. Speech recognition runs on this phone; only text is sent to Nexus. Android can limit background sessions. Reopen Nexus to resume after a stop.', 'ابدأ هنا ثم افتح تسجيل اليوم في إضافة MemoMind. يعمل التعرف على الكلام على هذا الهاتف ويُرسل النص فقط إلى Nexus. قد يحد أندرويد من العمل في الخلفية. افتح Nexus مجددًا للاستئناف بعد التوقف.')}</Body>
+        <ErrorBox error={capture.error} />
+        <Button title={capture.enabled ? t('Stop transcription', 'إيقاف تحويل الصوت') : t('Start on-device transcription', 'بدء تحويل الصوت على الهاتف')} busy={busy} onPress={() => act(capture.enabled ? stopCaptureBridge : startCaptureBridge)} />
+        <Button title={t('Open MemoMind', 'فتح MemoMind')} secondary onPress={() => Native.openMemoMind()} />
       </Card>
       <Card>
         <Title>{t('Ready for your glasses', 'جاهز للنظارة')}</Title>

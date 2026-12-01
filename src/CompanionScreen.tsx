@@ -116,7 +116,7 @@ export function CompanionScreen({ navigation }: any) {
         >
           <Sparkles size={17} color={c.primary} />
           <Text style={{ color: c.primary, fontWeight: '700', fontSize: 13 }}>
-            {done ? 'Nexus · ChatGPT' : t('Nexus is with you', 'Nexus معك')}
+            {done ? 'Nexus · mylife' : t('Nexus is with you', 'Nexus معك')}
           </Text>
         </View>
         {r.result?.understood ? (
@@ -517,8 +517,8 @@ export function CompanionScreen({ navigation }: any) {
             >
               <Body muted style={{ fontSize: 13 }}>
                 {t(
-                  'Connect ChatGPT once in Settings. Your messages stay saved until then.',
-                  'اربط ChatGPT مرة واحدة من الإعدادات. رسائلك محفوظة حتى ذلك الحين.',
+                  'Nexus LLM needs server setup. Your messages stay saved until it is ready.',
+                  'أكمل إعداد Nexus LLM على الخادم. رسائلك محفوظة حتى يصبح جاهزًا.',
                 )}
               </Body>
             </Pressable>
@@ -610,8 +610,8 @@ export function CompanionScreen({ navigation }: any) {
               : state.busy
               ? state.phase
               : t(
-                  'ChatGPT plans & researches · Nexus remembers',
-                  'ChatGPT يخطط ويبحث · Nexus يتذكر',
+                  'Nexus organizes your day',
+                  'Nexus ينظم يومك',
                 )}
           </Text>
         </View>

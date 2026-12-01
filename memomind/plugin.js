@@ -1,3 +1,4 @@
+import { createDayCapture } from './capture.js';
 import { createGMPlugin } from './vendor/gm-plugin-web-sdk.esm.js';
 import {
   pagesFor,
@@ -75,6 +76,28 @@ async function api(path, body) {
     requests.delete(ctrl);
   }
 }
+// Capture networking is independent of display suspension. Audio never uses this HTTP path.
+const captureApi = async (path, body) => {
+  const result = await fetch(BASE + path, {
+    method: body === undefined ? 'GET' : 'POST', credentials: 'omit', redirect: 'error',
+    signal: AbortSignal.timeout(18000),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await result.json();
+  if (!result.ok) throw new Error(data.message || 'Nexus is unavailable');
+  return data;
+};
+const dayCapture = createDayCapture(gm, captureApi, state => {
+  $('capture-status').textContent = state.message;
+  $('capture-start').disabled = state.recording;
+  $('capture-stop').disabled = !state.recording;
+});
+$('capture-start').onclick = () => dayCapture.start({
+  classification: $('capture-classification').value, language: $('capture-language').value,
+}).catch(e => { $('capture-status').textContent = e.message; });
+$('capture-stop').onclick = () => dayCapture.stop().catch(e => { $('capture-status').textContent = e.message; });
+$('capture-retry').onclick = () => dayCapture.retry();
 function options() {
   const c = current();
   return [
@@ -252,7 +275,7 @@ async function ask(prompt, cardId = 'request') {
   await enqueue({ id, action: 'ask', cardId, prompt });
   $('request').value = '';
   menu = false;
-  status('Request saved. ChatGPT on your phone will prepare the response.');
+  status('Request saved. Nexus LLM on your phone will prepare the response.');
   await poll();
 }
 function showOutbox() {
@@ -471,6 +494,7 @@ async function start() {
       await gm.storage.set(KEY, { token });
     }
     linked = !!s.linked;
+    if (linked) void dayCapture.recover().catch(e => { $('capture-status').textContent = e.message; });
     if (!linked) {
       const pairing = await api('/pair', { token });
       $('pair-code').textContent = pairing.code?.replace(/(.{5})/, '$1–') ?? '';
@@ -557,6 +581,7 @@ gm.device.onConnection(({ connected: value }) => {
 gm.on('runtime.lifecycleChanged', ({ state }) => {
   generation++;
   running = state === 'running';
+  if (state === 'stopped' || state === 'failed') void dayCapture.stop().catch(() => {});
   displayOpen = false;
   displayAccepted = false;
   clearTimeout(timer);
@@ -572,6 +597,7 @@ gm.on('runtime.lifecycleChanged', ({ state }) => {
     );
 });
 window.addEventListener('pagehide', () => {
+  dayCapture.close();
   running = false;
   generation++;
   clearTimeout(timer);

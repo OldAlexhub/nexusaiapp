@@ -311,7 +311,7 @@ export function Detail({
       <View style={[styles.wrap, { marginBottom: 18 }]}>
         <Tag text={kindLabels[r.kind]} />
         <Tag text={label(r.status)} />
-                {(r as any).pending && <Tag text={t('Pending sync','??????? ????????')} />}
+                {(r as any).pending && <Tag text={t('Pending sync','بانتظار المزامنة')} />}
         <Tag text={label(r.classification)} />
       </View>
       <ErrorBox error={mutation.error} />
@@ -661,7 +661,7 @@ export function ModuleScreen({
               </Body>
               <View style={styles.wrap}>
                 <Tag text={label(r.status)} />
-                {(r as any).pending && <Tag text={t('Pending sync','??????? ????????')} />}
+                {(r as any).pending && <Tag text={t('Pending sync','بانتظار المزامنة')} />}
                 {r.due_at && <Tag text={date(r.due_at)} />}
               </View>
             </Card>

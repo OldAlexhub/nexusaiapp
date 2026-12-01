@@ -50,6 +50,8 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun addListener(name:String){}
  @ReactMethod fun removeListeners(count:Int){}
  @ReactMethod fun uuid(p:Promise){p.resolve(UUID.randomUUID().toString())}
+ @ReactMethod fun captureService(enabled:Boolean,p:Promise){try{if(enabled){check(ctx.currentActivity!=null){"Open Nexus to start transcription"};NexusCaptureService.start(ctx)}else NexusCaptureService.stop(ctx);p.resolve(true)}catch(e:Exception){p.reject("CAPTURE_SERVICE",e.message)}}
+ @ReactMethod fun captureServiceStatus(p:Promise){p.resolve(NexusCaptureService.active)}
  @ReactMethod fun glassesSession(enabled:Boolean,p:Promise){try{if(enabled){check(ctx.currentActivity!=null){"Open Nexus to start a glasses session"};NexusGlassesService.start(ctx)}else NexusGlassesService.stop(ctx);store.secureSet("glasses_automatic",enabled.toString());p.resolve(true)}catch(e:Exception){p.reject("GLASSES_SESSION",e.message)}}
  @ReactMethod fun glassesSessionStatus(p:Promise){p.resolve(JSONObject().put("active",NexusGlassesService.until>System.currentTimeMillis()).put("until",NexusGlassesService.until).put("automatic",store.secureGet("glasses_automatic")!="false").toString())}
  @ReactMethod fun openMemoMind(p:Promise){try{val intent=ctx.packageManager.getLaunchIntentForPackage("com.memomind.ai.aphrodite")?:throw IllegalStateException("Install the official MemoMind app first");ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));p.resolve(true)}catch(e:Exception){p.reject("MEMOMIND_UNAVAILABLE",e.message)}}
