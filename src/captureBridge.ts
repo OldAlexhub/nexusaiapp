@@ -34,10 +34,10 @@ async function startBridge() {
     activeOwner = useApp.getState().session?.ownerId ?? '';
     if (!activeOwner) throw new Error('Connect to Nexus first');
     context ??= await initWhisper({ filePath: 'speech/ggml-tiny.bin', isBundleAsset: true, useGpu: false });
-    await Native.captureService(true);
+    if (!(await Native.captureServiceStatus())) await Native.captureService(true);
     for (let i = 0; i < 50 && !(await Native.captureServiceStatus()); i++) await sleep(100);
     if (!(await Native.captureServiceStatus())) throw new Error('Android could not start transcription. Keep Nexus open and retry.');
-    useCapture.setState({ enabled: true, phase: 'Ready · open Day Capture in MemoMind' });
+    useCapture.setState({ enabled: true, phase: 'On standby · ready for your glasses' });
     timer = setInterval(() => { void poll(); }, 3000);
     await poll();
   } catch (e: any) { useCapture.setState({ enabled: false, error: e.message, phase: 'Speech recognition unavailable' }); throw e; }
@@ -56,10 +56,15 @@ async function stopBridge() {
   await Native.captureService(false);
 }
 export async function captureBackgroundTask() {
-  // Register a Headless JS task so React Native timers continue while MemoMind is visible.
-  await sleep(1000);
-  while (await Native.captureServiceStatus()) await sleep(3000);
-  await stopCaptureBridge();
+  // Rebuild the receiver when Android recreates the process. Native owns Pause.
+  try {
+    const raw = await Native.getSession();
+    if (!raw) return;
+    if (!useApp.getState().session) useApp.setState({ session: JSON.parse(raw) });
+    if (!(await Native.captureServiceStatus())) return;
+    await startCaptureBridge();
+    while (await Native.captureServiceStatus()) await sleep(3000);
+  } finally { await stopCaptureBridge(); }
 }
 async function poll() {
   if (polling || !useCapture.getState().enabled) return;
@@ -68,6 +73,7 @@ async function poll() {
     if (useApp.getState().session?.ownerId !== activeOwner) { void stopCaptureBridge(); return; }
     if (!(await Native.captureServiceStatus())) { void stopCaptureBridge(); return; }
     const { items } = await request('/capture/bridges');
+    useCapture.setState({ error: '' });
     for (const offer of items) {
       if (peers.has(offer.id) || peers.size >= 2) continue;
       await connect(offer);
@@ -120,6 +126,7 @@ async function connect(offer: any) {
               Date.parse(previous.started_at) !== Date.parse(job.startedAt) || previous.duration_ms !== job.durationMs || previous.discontinuity !== job.discontinuity)
               throw new Error('This segment ID was already used for different audio');
             if (channel.readyState === 'open') channel.send(JSON.stringify({ type: 'saved', id: job.id, recordId: previous.record_id }));
+            useCapture.setState({ phase: 'Ready for the next conversation', error: '' });
             return;
           }
           const captureSession = useApp.getState().session;
@@ -139,13 +146,13 @@ async function connect(offer: any) {
             saved = { deviceId: offer.device_id, ...metadata, text: answer.result.trim() };
             await saveCache(key, saved);
           }
-          if (useApp.getState().session !== captureSession) throw new Error('Account changed; transcript retained for the original account');
+          if (useApp.getState().session?.ownerId !== captureSession?.ownerId) throw new Error('Account changed; transcript retained for the original account');
           const result = await request('/capture/text', saved);
           if (channel.readyState === 'open') channel.send(JSON.stringify({ type: 'saved', id: job.id, recordId: result.recordId }));
           await saveCache(key, null);
-          useCapture.setState(s => ({ processed: s.processed + 1, phase: 'Ready for the next conversation' }));
+          useCapture.setState(s => ({ processed: s.processed + (result.recordId ? 1 : 0), phase: 'Ready for the next conversation' }));
         }).catch((e: any) => {
-          useCapture.setState({ error: e.message, phase: 'Transcript pending · retry in MemoMind' });
+          useCapture.setState({ error: e.message, phase: 'Transcript saved on phone · reconnecting automatically' });
           if (channel.readyState === 'open') channel.send(JSON.stringify({ type: 'retry', id: job.id }));
         }).finally(() => { busy = false; });
       } catch (e: any) { useCapture.setState({ error: e.message }); close(); }

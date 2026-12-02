@@ -474,9 +474,9 @@ function Root() {
       }
     }
     const resume = async () => {
+      void ensureGlassesSession().catch(() => {});
       await synchronize().catch(() => {});
       await refreshGeography().catch(() => {});
-      await ensureGlassesSession().catch(() => {});
       if (!disposed) cache.invalidateQueries();
       const raw = await Native.consumeShare().catch(() => null);
       if (raw) await accept(raw);
@@ -491,10 +491,12 @@ function Root() {
       void accept(String(raw));
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active')
+      if (AppState.currentState === 'active') {
+        void ensureGlassesSession().catch(() => {});
         void processMeetingInbox()
           .catch(() => {})
           .then(() => resumeCompanion());
+      }
     }, 5000);
     return () => {
       disposed = true;

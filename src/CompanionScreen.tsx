@@ -20,7 +20,6 @@ import {
   ArrowUpRight,
   Check,
   Glasses,
-  Square,
 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Native } from './native';
@@ -36,8 +35,10 @@ import { useApp } from './state';
 import { Body, Button, useColors, useT } from './ui';
 import { Reading } from './Reading';
 import { Speech } from './Speech';
+import { useCapture } from './captureBridge';
 
 export function CompanionScreen({ navigation }: any) {
+  const capture = useCapture();
   const c = useColors(),
     t = useT(),
     state = useCompanion(),
@@ -89,7 +90,7 @@ export function CompanionScreen({ navigation }: any) {
     </Pressable>
   );
   function renderRun({ item: r }: { item: CompanionRun }) {
-    const active = state.activeId === r.id,
+    const active = state.activeId === r.id || ['queued', 'processing', 'waiting'].includes(r.status),
       done = r.status === 'completed' || r.status === 'undone';
     return (
       <View style={{ marginBottom: 24 }}>
@@ -143,7 +144,7 @@ export function CompanionScreen({ navigation }: any) {
           >
             <ActivityIndicator size="small" color={c.primary} />
             <Body muted style={{ fontSize: 13, flex: 1 }}>
-              {state.phase}
+              {r.phase || state.phase}
             </Body>
           </View>
         ) : null}
@@ -362,6 +363,24 @@ export function CompanionScreen({ navigation }: any) {
             <Settings size={21} color={c.muted} />,
           )}
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('Glasses standby status', 'حالة استعداد النظارة')}
+          onPress={() => navigation.navigate('Glasses')}
+          style={{ marginHorizontal: 20, marginBottom: 12, paddingHorizontal: 14, paddingVertical: 12,
+            borderRadius: 18, backgroundColor: c.soft, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: capture.enabled && !capture.error ? c.primary : c.muted }} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }}>
+              {capture.enabled ? t('With you · on standby', 'معك · في وضع الاستعداد') :
+                capture.phase === 'Standby paused' ? t('Standby paused', 'الاستعداد متوقف مؤقتًا') : t('Your glasses companion', 'رفيق نظارتك')}
+            </Text>
+            <Text style={{ color: c.muted, fontSize: 11, marginTop: 3 }}>
+              {capture.enabled ? (capture.error ? t('Reconnecting automatically', 'إعادة الاتصال تلقائيًا') : capture.phase) :
+                t('Memories, context and follow-through', 'ذكريات وسياق ومتابعة')}
+            </Text>
+          </View>
+          {capture.processed > 0 && <Text style={{ color: c.primary, fontSize: 12 }}>{capture.processed} {t('moments', 'لحظات')}</Text>}
+          <ArrowUpRight size={16} color={c.muted} />
+        </Pressable>
         <FlatList
           ref={list}
           data={state.items}
@@ -568,13 +587,7 @@ export function CompanionScreen({ navigation }: any) {
                 writingDirection: 'auto',
               }}
             />
-            {state.busy ? (
-              iconButton(
-                t('Stop response', 'إيقاف الرد'),
-                () => Native.chatCancel(),
-                <Square size={18} color={c.primary} />,
-              )
-            ) : (
+            {state.busy ? <ActivityIndicator style={{ width: 46, height: 46 }} color={c.primary} /> : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('Send message', 'إرسال الرسالة')}

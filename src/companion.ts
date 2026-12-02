@@ -95,7 +95,10 @@ export async function refreshCompanion() {
           created_at: new Date().toISOString(),
           source_record_id: p.sourceRecordId,
         });
-    useCompanion.setState({ items, loaded: true, error: '' });
+    useCompanion.setState(s => ({ items, loaded: true, error: '',
+      revision: s.revision + (items.some(r => ['completed', 'undone'].includes(r.status) &&
+        s.items.find(old => old.id === r.id)?.status !== r.status) ? 1 : 0),
+    }));
   } catch (e: any) {
     useCompanion.setState({ error: e.message, loaded: true });
   }

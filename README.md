@@ -2,13 +2,13 @@
 
 Personal companion to MemoMind One. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
 
-## Use version 1.6
+## Use version 1.7
 
-Deploy server 1.6, update Android in place using artifacts/Nexus-Life-AI-1.6.apk, and import the matching artifacts/Nexus-Life-MemoMind-1.6.zip in MemoMind. Existing app data, keys and pending work are retained. The active assistant uses the server-configured Nexus mylife specialist; legacy ChatGPT credentials are not used.
+Android 1.7 and the matched MemoMind 1.7 package automatically enter standby after linking and the host's initial grants. The phone receiver and plugin reconnect automatically; Pause persists across reopen. The conversation shows standby and real server progress. Speech is transcribed on the phone and saved requests flow into the app without per-save approvals.
 
-Start on-device transcription in Glasses, then start Day Capture in the MemoMind plugin. The phone locally transcribes SDK audio before sending text to Nexus. Today > Moments shows source transcripts, journals and follow-up proposals. The signed APK includes the checksum-verified multilingual Whisper tiny model. Capture keeps at most approximately ten minutes of pending audio and pauses when full.
+Update in place with `artifacts/Nexus-Life-AI-1.7.apk` and the checked `artifacts/Nexus-Life-MemoMind-1.7.zip`; preserve existing app data. The server uses its configured Nexus specialist and migration 009 recovers old integration-update failures. No model key or legacy ChatGPT credential is sent to the plugin.
 
-See the [setup, comparison and limits](../server/docs/NEXUS_DAY_CAPTURE.md). The live specialist still needs its published application boundaries corrected. Exact MemoMind+ parity and uninterrupted all-day physical capture are not yet verified. Existing native MemoMind features and text Share/export remain available.
+See [standby behavior and limits](../server/docs/NEXUS_STANDBY.md) and [exact emulator/live-model evidence](../server/docs/TEST_REPORT.md). Physical glasses and all-day endurance remain unverified. The official host still controls permission, connection and lifecycle.
 
 ## Develop and build
 

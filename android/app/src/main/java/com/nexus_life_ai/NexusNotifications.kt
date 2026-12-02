@@ -46,7 +46,7 @@ class NexusAlarmReceiver:BroadcastReceiver(){override fun onReceive(context:Cont
  NotificationManagerCompat.from(context).notify(id.hashCode(),notification)
  db.update("alarms",ContentValues().apply{put("status","posted")},"id=?",arrayOf(id));db.insertWithOnConflict("receipts",null,ContentValues().apply{put("id",id);put("status","posted");put("at",System.currentTimeMillis())},android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
 }}
-class NexusBootReceiver:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){NexusNotifications.restore(context)}}
+class NexusBootReceiver:BroadcastReceiver(){override fun onReceive(context:Context,intent:Intent){NexusNotifications.restore(context);if(intent.action==Intent.ACTION_BOOT_COMPLETED)NexusCaptureService.restore(context)}}
 class NexusSyncWorker(context:Context,params:WorkerParameters):Worker(context,params){
  override fun doWork():Result {
   val store=NexusStore(applicationContext);var session=store.secureGet("nexus_session")?.let{JSONObject(it)}?:return Result.success()

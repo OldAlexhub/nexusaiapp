@@ -13,6 +13,8 @@ export function createDayCapture(gm, api, onState) {
   let db, session, capture, reader, peer, channel, sending = false, stopped = true, sequence = 0;
   let chunks = [], partialId = '', segmentStart = '', gap = false, language = 'auto';
   let deviceId = '', retryTimer, pendingAck, opening = false, consuming;
+  let automatic = false, available = false, blocked = false, nextStart = 0, standbyOptions = {}, stopping;
+  let generation = 0, disposed = false;
   const notify = message => onState({ recording: !stopped, message });
   const database = async () => {
     if (db) return db;
@@ -71,10 +73,10 @@ export function createDayCapture(gm, api, onState) {
       await pause(1000);
     }
     for (let i = 0; i < 100 && channel.readyState !== 'open'; i++) await pause(100);
-    if (channel.readyState !== 'open') throw new Error('Open Nexus → Glasses → Start on-device transcription, then retry.');
+    if (channel.readyState !== 'open') throw new Error('Waiting for your phone · reconnecting automatically');
   }
   async function drain() {
-    if (sending || opening) return;
+    if (disposed || sending || opening) return;
     sending = true;
     try {
       const jobs = (await store('getAll')).filter(j => j.complete).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
@@ -112,7 +114,14 @@ export function createDayCapture(gm, api, onState) {
     } catch (e) { peer?.close(); peer = null; channel = null; notify(e.message); }
     finally { sending = false; }
   }
-  async function stop(message = 'Stopped · finishing saved audio') {
+  async function stop(message = 'Paused · finishing saved audio', preserveStandby = false) {
+    generation++;
+    if (!preserveStandby) automatic = false;
+    if (stopping) return stopping;
+    stopping = finishStop(message).finally(() => { stopping = null; });
+    return stopping;
+  }
+  async function finishStop(message) {
     stopped = true;
     await capture?.stop().catch(() => {});
     await consuming?.catch(() => {});
@@ -124,6 +133,9 @@ export function createDayCapture(gm, api, onState) {
     capture = null; notify(message); void drain();
   }
   async function start(options = {}) {
+    const revision = generation;
+    if (stopping) await stopping;
+    if (disposed || revision !== generation) return;
     if (opening || !stopped) return;
     opening = true;
     try {
@@ -134,10 +146,13 @@ export function createDayCapture(gm, api, onState) {
       language = options.language || 'auto';
       notify('Connecting to on-device transcription…');
       await connect();
+      if (disposed || revision !== generation) throw new Error('Standby paused');
       session = { id: crypto.randomUUID(), startedAt: new Date().toISOString(), classification: options.classification || 'personal' };
       await api('/capture/sessions', session);
+      if (disposed || revision !== generation) throw new Error('Standby paused');
       capture = await gm.audio.openCapture({ pickupMode: 'frontBalanced', noiseReduction: true,
         profile: 'reliable' });
+      if (disposed || revision !== generation) { await capture.stop().catch(() => {}); throw new Error('Standby paused'); }
       reader = capture.stream.getReader(); stopped = false; sequence = 0;
       notify('Recording · speech is transcribed on this phone');
       consuming = (async () => {
@@ -162,11 +177,14 @@ export function createDayCapture(gm, api, onState) {
           await capture?.stop().catch(() => {});
           await checkpoint(true).catch(e => notify(e.message));
           reader?.releaseLock(); reader = null;
-          notify('Capture ended · saved audio is finishing on your phone');
+          if (session) await api(`/capture/sessions/${session.id}/stop`, { endedAt: new Date().toISOString() }).catch(() => {});
+          session = null;
+          nextStart = Date.now() + 15000;
+          notify(failure || (automatic ? 'On standby · reconnecting to your glasses' : 'Capture ended · saved audio is finishing on your phone'));
           void drain();
         }
       })();
-      clearInterval(retryTimer); retryTimer = setInterval(() => { void drain(); }, 15000);
+      ensureTimer();
     } catch (e) {
       stopped = true;
       if (session) await api(`/capture/sessions/${session.id}/stop`, { endedAt: new Date().toISOString() }).catch(() => {});
@@ -177,10 +195,30 @@ export function createDayCapture(gm, api, onState) {
   }
   async function recover() {
     for (const job of await store('getAll')) if (!job.complete) await store('put', { ...job, complete: true, discontinuity: true });
-    clearInterval(retryTimer); retryTimer = setInterval(() => { void drain(); }, 15000);
+    ensureTimer();
     void drain();
   }
+  function ensureTimer() {
+    if (!retryTimer) retryTimer = setInterval(() => { void drain(); void reconcile(); }, 15000);
+  }
+  async function reconcile() {
+    if (disposed || !automatic || !available || blocked || !stopped || opening || stopping || Date.now() < nextStart) return;
+    nextStart = Date.now() + 30000;
+    try { await start(standbyOptions); }
+    catch (e) {
+      // A denied capability is not a transient connection: never prompt in a loop.
+      blocked = /permission|not.granted|undeclared|not.support/i.test(e.code || e.message);
+      notify(blocked ? 'Glasses audio is unavailable in this MemoMind session' : 'On standby · reconnecting automatically');
+    }
+  }
   return { start, stop, retry: drain, recover,
-    close() { stopped = true; clearInterval(retryTimer); void capture?.stop().catch(() => {}); peer?.close(); },
+    async standby(enabled, connected, options = {}) {
+      automatic = enabled; available = connected; standbyOptions = options;
+      ensureTimer();
+      if (!enabled || !connected) { await stop(enabled ? 'On standby · waiting for your glasses' : 'Standby paused', true); return; }
+      await reconcile();
+    },
+    refreshCapabilities() { blocked = false; nextStart = 0; },
+    close() { disposed = true; generation++; stopped = true; clearInterval(retryTimer); void capture?.stop().catch(() => {}); peer?.close(); },
   };
 }

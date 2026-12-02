@@ -3,6 +3,8 @@ export const Native = NativeModules.NexusNative as {
   uuid(): Promise<string>;
   captureService(enabled: boolean): Promise<boolean>;
   captureServiceStatus(): Promise<boolean>;
+  captureStandbyStatus(): Promise<string>;
+  captureAutomatic(enabled: boolean): Promise<boolean>;
   glassesSession(enabled: boolean): Promise<boolean>;
   glassesSessionStatus(): Promise<string>;
   openMemoMind(): Promise<boolean>;

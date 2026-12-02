@@ -14,6 +14,8 @@ const BASE = 'https://nexuslife.server.oldalexhub.com/wearable/v1',
   KEY = 'nexus.connection.v1',
   OUTBOX = 'nexus.actions.v1',
   FOLLOW = 'nexus.follow.v1';
+const STANDBY = 'nexus.standby.v1';
+let standby = { enabled: true, classification: 'personal', language: 'auto' }, audioAvailable = false;
 let token = '',
   linked = false,
   running = false,
@@ -91,12 +93,24 @@ const captureApi = async (path, body) => {
 const dayCapture = createDayCapture(gm, captureApi, state => {
   $('capture-status').textContent = state.message;
   $('capture-start').disabled = state.recording;
-  $('capture-stop').disabled = !state.recording;
+  $('capture-stop').disabled = !standby.enabled;
 });
-$('capture-start').onclick = () => dayCapture.start({
-  classification: $('capture-classification').value, language: $('capture-language').value,
-}).catch(e => { $('capture-status').textContent = e.message; });
-$('capture-stop').onclick = () => dayCapture.stop().catch(e => { $('capture-status').textContent = e.message; });
+async function syncStandby() {
+  if (!linked) return;
+  await dayCapture.standby(standby.enabled, connected && running && audioAvailable, standby);
+}
+async function setStandby(enabled) {
+  standby = { enabled, classification: $('capture-classification').value, language: $('capture-language').value };
+  await gm.storage.set(STANDBY, standby);
+  dayCapture.refreshCapabilities();
+  await syncStandby();
+}
+$('capture-start').onclick = () => setStandby(true).catch(e => { $('capture-status').textContent = e.message; });
+$('capture-stop').onclick = () => setStandby(false).catch(e => { $('capture-status').textContent = e.message; });
+$('capture-classification').onchange = $('capture-language').onchange = async () => {
+  await dayCapture.stop('Updating capture preferences', true);
+  await setStandby(standby.enabled);
+};
 $('capture-retry').onclick = () => dayCapture.retry();
 function options() {
   const c = current();
@@ -351,7 +365,7 @@ async function heartbeat() {
     connected,
     displayAccepted,
     cardId: current()?.id ?? null,
-    version: '1.5.0',
+    version: '1.7.0',
     error: null,
   });
 }
@@ -432,6 +446,8 @@ async function poll() {
       if (linked) {
         $('pairing').hidden = true;
         $('companion').hidden = false;
+        await dayCapture.recover();
+        void syncStandby().catch(() => {});
         await refresh();
       }
     } else await refresh();
@@ -457,6 +473,7 @@ async function start() {
     $('retry').hidden = true;
     await gm.ready();
     const capabilities = await gm.runtime.getCapabilities();
+    audioAvailable = !!capabilities.audio && capabilities.methods?.includes('audio.openCapture');
     const required = [
       'storage.get',
       'storage.set',
@@ -479,6 +496,9 @@ async function start() {
     token = (await gm.storage.get(KEY)).value?.token ?? '';
     queue = (await gm.storage.get(OUTBOX)).value ?? [];
     followRequestId = (await gm.storage.get(FOLLOW)).value ?? '';
+    standby = { ...standby, ...((await gm.storage.get(STANDBY)).value ?? {}) };
+    $('capture-classification').value = standby.classification;
+    $('capture-language').value = standby.language;
     showOutbox();
     if (!token) {
       token = tokenValue();
@@ -503,6 +523,7 @@ async function start() {
     $('pairing').hidden = linked;
     $('companion').hidden = !linked;
     await connection();
+    void syncStandby().catch(e => { $('capture-status').textContent = e.message; });
     if (subscription)
       await gm.device.unsubscribeEvents(subscription).catch(() => {});
     subscription = (await gm.device.subscribeEvents(['button', 'connection']))
@@ -576,12 +597,13 @@ gm.device.onConnection(({ connected: value }) => {
   generation++;
   clearTimeout(timer);
   if (!connected) status('Glasses disconnected. Your place is kept.');
+  void syncStandby().catch(() => {});
   guard(poll);
 });
 gm.on('runtime.lifecycleChanged', ({ state }) => {
   generation++;
   running = state === 'running';
-  if (state === 'stopped' || state === 'failed') void dayCapture.stop().catch(() => {});
+  if (state === 'stopped' || state === 'failed') void dayCapture.standby(standby.enabled, false, standby).catch(() => {});
   displayOpen = false;
   displayAccepted = false;
   clearTimeout(timer);
@@ -589,6 +611,10 @@ gm.on('runtime.lifecycleChanged', ({ state }) => {
   if (running && !starting)
     guard(async () => {
       await connection();
+      const capabilities = await gm.runtime.getCapabilities();
+      audioAvailable = !!capabilities.audio && capabilities.methods?.includes('audio.openCapture');
+      dayCapture.refreshCapabilities();
+      void syncStandby().catch(() => {});
       await poll();
     });
   else if (!running)

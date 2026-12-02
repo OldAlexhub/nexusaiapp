@@ -1,10 +1,10 @@
-import { useCapture, startCaptureBridge, stopCaptureBridge } from './captureBridge';
+import { useCapture } from './captureBridge';
 import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Native } from './native';
 import { request } from './services';
-import { ensureGlassesSession } from './glassesAutomation';
+import { ensureGlassesSession, setGlassesStandby } from './glassesAutomation';
 import {
   Page,
   Heading,
@@ -196,14 +196,14 @@ export function GlassesScreen() {
       </Card>
       <Card>
         <Title>{t('Nexus on your glasses', 'Nexus على نظارتك')}</Title>
-        <Body muted>{t('Requests go directly to your Nexus server and answers return to the plugin automatically. Start Day Capture in the MemoMind plugin to transcribe on this phone and organize memories and follow-ups.', 'تصل طلباتك مباشرة إلى خادم Nexus وتعود الإجابات إلى الإضافة تلقائيًا. ابدأ تسجيل اليوم في إضافة MemoMind لتحويل الصوت إلى نص على هذا الهاتف وتنظيم الذكريات والمتابعات.')}</Body>
+        <Body muted>{t('Your glasses reconnect automatically. Nexus turns captured conversations into memories and useful follow-ups, with answers ready on your glasses.', 'تتصل نظارتك تلقائيًا. يحول Nexus المحادثات المسجلة إلى ذكريات ومتابعات مفيدة وتظهر الإجابات على نظارتك.')}</Body>
       </Card>
       <Card>
-        <Title>{t('On-device transcription', 'تحويل الصوت إلى نص على الهاتف')}</Title>
+        <Title>{t('Always ready for your glasses', 'جاهز دائمًا لنظارتك')}</Title>
         <Body>{capture.phase}</Body>
-        <Body muted>{t('Start here, then open Day Capture in the MemoMind plugin. Speech recognition runs on this phone; only text is sent to Nexus. Android can limit background sessions. Reopen Nexus to resume after a stop.', 'ابدأ هنا ثم افتح تسجيل اليوم في إضافة MemoMind. يعمل التعرف على الكلام على هذا الهاتف ويُرسل النص فقط إلى Nexus. قد يحد أندرويد من العمل في الخلفية. افتح Nexus مجددًا للاستئناف بعد التوقف.')}</Body>
+        <Body muted>{t('Standby starts with your linked glasses and resumes after reconnecting. Speech is transcribed on this phone. Pause whenever you want a private moment.', 'يبدأ الاستعداد مع نظارتك المرتبطة ويستأنف بعد إعادة الاتصال. يتحول الصوت إلى نص على هذا الهاتف. يمكنك الإيقاف مؤقتًا في أي وقت.')}</Body>
         <ErrorBox error={capture.error} />
-        <Button title={capture.enabled ? t('Stop transcription', 'إيقاف تحويل الصوت') : t('Start on-device transcription', 'بدء تحويل الصوت على الهاتف')} busy={busy} onPress={() => act(capture.enabled ? stopCaptureBridge : startCaptureBridge)} />
+        <Button title={capture.enabled ? t('Pause standby', 'إيقاف الاستعداد مؤقتًا') : t('Resume standby', 'استئناف الاستعداد')} busy={busy} onPress={() => act(() => setGlassesStandby(!capture.enabled))} />
         <Button title={t('Open MemoMind', 'فتح MemoMind')} secondary onPress={() => Native.openMemoMind()} />
       </Card>
       <Card>
