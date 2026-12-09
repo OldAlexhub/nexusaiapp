@@ -22,6 +22,8 @@ import android.sun.security.x509.X509CertInfo
 import android.util.Base64
 import androidx.core.content.pm.PackageInfoCompat
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import io.github.muntashirakon.adb.AdbAuthenticationFailedException
+import io.github.muntashirakon.adb.AdbPairingRequiredException
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -62,6 +64,7 @@ object WatchInstaller {
   private const val PAIRING = "_adb-tls-pairing._tcp"
   private const val CONNECT = "_adb-tls-connect._tcp"
   private val busy = AtomicBoolean(false)
+  private val cancelled = AtomicBoolean(false)
   @Volatile private var identity: Identity? = null
 
   internal class Identity(val key: PrivateKey, val cert: Certificate)
@@ -104,12 +107,16 @@ object WatchInstaller {
    */
   fun install(context: Context, code: String, address: String, progress: (JSONObject) -> Unit): JSONObject {
     check(busy.compareAndSet(false, true)) { "The watch is already being set up" }
+    cancelled.set(false)
     try {
       return run(context, code.trim(), address.trim(), progress)
     } finally {
       busy.set(false)
     }
   }
+
+  fun cancelDiscovery() { cancelled.set(true) }
+  private fun checkCancelled() { check(!cancelled.get()) { "Watch search cancelled. Any saved pairing is kept." } }
 
   private fun run(context: Context, code: String, address: String, progress: (JSONObject) -> Unit): JSONObject {
     fun step(phase: String, percent: Int? = null) = progress(JSONObject().put("phase", phase).apply { if (percent != null) put("percent", percent) })
@@ -121,6 +128,7 @@ object WatchInstaller {
     val id = identity(context)
     val p = prefs(context)
     var host: String? = typed?.first
+    var pairingPort = 0
 
     if (code.isNotEmpty()) {
       step("searching")
@@ -128,6 +136,8 @@ object WatchInstaller {
         ?: discover(context, PAIRING, host, 20_000, true).firstOrNull()
         ?: error("Could not find the watch's pairing screen. Keep “Pair new device” open on the watch, with the phone and watch on the same Wi-Fi, or type the address it shows.")
       step("pairing")
+      checkCancelled()
+      pairingPort = target.second
       val paired = try {
         Link(id).use { it.pair(target.first, target.second, code) }
       } catch (e: Exception) {
@@ -135,11 +145,12 @@ object WatchInstaller {
       }
       check(paired) { "Pairing failed. Check the 6-digit code: it changes every time “Pair new device” opens." }
       host = target.first
-      p.edit().putLong("pairedAt", System.currentTimeMillis()).putString("host", host).apply()
+      p.edit().putLong("pairedAt", System.currentTimeMillis()).putString("host", host).putInt("port", 0).apply()
       step("paired")
     }
 
     step("connecting")
+    checkCancelled()
     val candidates = mutableListOf<Pair<String, Int>>()
     if (code.isEmpty() && typed != null && typed.second > 0) candidates += typed
     else {
@@ -147,28 +158,57 @@ object WatchInstaller {
       val found = discover(context, CONNECT, host, if (host != null) 15_000 else 8_000, host != null)
       candidates += found.sortedBy { if (it.first == last) 0 else 1 }
     }
-    if (candidates.isEmpty()) error(
-      if (code.isNotEmpty()) "Paired, but the watch's connection port was not found. Type the “IP address & Port” from the watch's Wireless debugging screen and tap Install again (no code needed)."
-      else "Could not find the watch. Turn on Wireless debugging on the watch, with the phone and watch on the same Wi-Fi.")
+
+    // Pairing already told us where this watch is. Do not require mDNS a second time just to find its
+    // random connection port. This also recovers an existing 1.9.3 pairing after an in-place update.
+    val pairedHost = p.getString("host", null).takeIf {
+      p.getLong("pairedAt", 0) > 0 && (host == null || host == it)
+    }
+    fun findDirect(): Pair<String, Int>? {
+      if (pairedHost == null || pairedHost in ownAddresses()) return null
+      step("locating", 0)
+      return WatchConnectionFinder.find(pairedHost,
+        WatchConnectionFinder.ports(if (p.getString("host", null) == pairedHost) p.getInt("port", 0) else 0, pairingPort),
+        cancelled = { cancelled.get() }, onProgress = { step("locating", it) })?.let { pairedHost to it }
+        .also { checkCancelled() }
+    }
+    var usedDirect = false
+    if (candidates.isEmpty()) { findDirect()?.let { candidates += it }; usedDirect = true }
+    checkCancelled()
+    if (candidates.isEmpty()) error(if (p.getLong("pairedAt", 0) > 0)
+      "Your pairing is saved. Keep the watch awake on the main Wireless debugging screen with Wireless debugging on, then tap Connect & install. Both devices must be on the same Wi-Fi."
+      else "Could not find the watch. Open Wireless debugging on the watch and pair it with this phone first.")
 
     var link: Link? = null
     var refused = false
-    for ((h, port) in candidates) {
+    var candidateIndex = 0
+    while (candidateIndex < candidates.size) {
+      val (h, port) = candidates[candidateIndex++]
+      checkCancelled()
       val attempt = Link(id)
       try {
         if (attempt.connect(h, port) && attempt.shell("getprop ro.build.characteristics").contains("watch")) {
-          link = attempt; host = h; break
+          link = attempt; host = h
+          p.edit().putString("host", h).putInt("port", port).apply()
+          break
         }
       } catch (e: Exception) {
-        refused = true
+        if (e is AdbAuthenticationFailedException || e is AdbPairingRequiredException) refused = true
       }
       runCatching { attempt.close() }
+      if (candidateIndex == candidates.size && !usedDirect) {
+        usedDirect = true
+        findDirect()?.let { if (it !in candidates) candidates += it }
+      }
     }
-    val watch = link ?: error(
-      if (refused && code.isEmpty()) "The watch has not been paired with this phone yet. On the watch open Wireless debugging → Pair new device and type the code here."
-      else "Could not connect to the watch. Keep Wireless debugging on and try again.")
+    val watch = link ?: run {
+      checkCancelled()
+      error(if (refused && code.isEmpty()) "The watch has not been paired with this phone yet. On the watch open Wireless debugging → Pair new device and type the code here."
+        else "Could not connect to the watch. Keep Wireless debugging on and try again.")
+    }
 
     try {
+      checkCancelled()
       step("checking")
       val installed = Regex("""package:${Regex.escape(PACKAGE)} versionCode:(\d+)""")
         .find(watch.shell("cmd package list packages --show-versioncode $PACKAGE"))?.groupValues?.get(1)?.toLongOrNull()
@@ -268,18 +308,24 @@ object WatchInstaller {
       override fun onStartDiscoveryFailed(type: String, code: Int) {}
       override fun onStopDiscoveryFailed(type: String, code: Int) {}
     }
-    nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+    try { nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener) }
+    catch (_: Exception) { return emptyList() }
     try {
       val deadline = System.currentTimeMillis() + waitMs
       while (true) {
         val left = deadline - System.currentTimeMillis()
         if (left <= 0) break
-        val info = found.poll(left, TimeUnit.MILLISECONDS) ?: break
-        val resolved = resolve(nsd, info) ?: continue
-        val address = addressOf(resolved) ?: continue
-        if (address in own || (host != null && address != host)) continue
-        val entry = address to resolved.port
-        if (entry !in results) results += entry
+        checkCancelled()
+        val info = found.poll(minOf(left, 500L), TimeUnit.MILLISECONDS) ?: continue
+        val resolved = resolve(nsd, info) ?: resolve(nsd, info) ?: continue
+        val addresses = addressesOf(resolved).filter { it !in own }
+        if (addresses.isEmpty()) continue
+        if (host != null && host !in addresses) continue
+        if (resolved.port !in 1..65535) continue
+        for (address in addresses) {
+          val entry = address to resolved.port
+          if (entry !in results) results += entry
+        }
         if (firstOnly) break
       }
     } finally {
@@ -292,18 +338,22 @@ object WatchInstaller {
   private fun resolve(nsd: NsdManager, info: NsdServiceInfo): NsdServiceInfo? {
     val done = CountDownLatch(1)
     var out: NsdServiceInfo? = null
-    nsd.resolveService(info, object : NsdManager.ResolveListener {
+    try { nsd.resolveService(info, object : NsdManager.ResolveListener {
       override fun onResolveFailed(info: NsdServiceInfo, code: Int) { done.countDown() }
       override fun onServiceResolved(info: NsdServiceInfo) { out = info; done.countDown() }
-    })
-    done.await(5, TimeUnit.SECONDS)
+    }) } catch (_: Exception) { return null }
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (!done.await(100, TimeUnit.MILLISECONDS)) {
+      checkCancelled()
+      if (System.nanoTime() >= deadline) return null
+    }
     return out
   }
 
   @Suppress("DEPRECATION")
-  private fun addressOf(info: NsdServiceInfo): String? {
+  private fun addressesOf(info: NsdServiceInfo): List<String> {
     val all = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)
-    return (all.firstOrNull { it is Inet4Address } ?: all.firstOrNull())?.hostAddress
+    return all.sortedBy { if (it is Inet4Address) 0 else 1 }.mapNotNull { it.hostAddress }.distinct()
   }
 
   private fun ownAddresses(): Set<String> = runCatching {

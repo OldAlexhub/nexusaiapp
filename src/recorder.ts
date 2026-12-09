@@ -137,7 +137,7 @@ export type WatchInstallInfo = {
   busy: boolean;
 };
 export type WatchInstallStep = {
-  phase: 'searching' | 'pairing' | 'paired' | 'connecting' | 'checking' | 'installing' | 'finishing' | 'done';
+  phase: 'searching' | 'pairing' | 'paired' | 'connecting' | 'locating' | 'checking' | 'installing' | 'finishing' | 'done';
   percent?: number;
 };
 export type WatchInstallResult = {

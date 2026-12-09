@@ -62,6 +62,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun recorderUploadNow(p:Promise)=run(p){NexusAudioQueue.get(ctx).retryRejected();AudioUploadWorker.schedule(ctx);true}
  // Galaxy Watch app carried inside this APK, installed over the watch's Wireless debugging (WatchInstaller).
  @ReactMethod fun watchInstallInfo(p:Promise)=run(p){WatchInstaller.info(ctx).toString()}
+ @ReactMethod fun watchInstallCancel(){WatchInstaller.cancelDiscovery()}
  @ReactMethod fun watchInstall(code:String,address:String,p:Promise)=run(p){WatchInstaller.install(ctx,code,address){emit("NexusWatchInstall",it.toString())}.toString()}
  private var player:android.media.MediaPlayer?=null
  /** Plays a chunk from the phone if it is still stored here, otherwise streams it from the server archive. */

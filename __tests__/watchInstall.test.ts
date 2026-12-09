@@ -37,3 +37,22 @@ it('can retry without a code using the separate connection port', async () => {
   expect(Native.watchInstall).toHaveBeenCalledWith('', '192.168.1.20:41234');
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+it('retries saved pairing with automatic discovery and reports its progress', async () => {
+  const remove = jest.fn();
+  let progress: (event: string) => void;
+  (nativeEvents!.addListener as jest.Mock).mockImplementation((_, listener) => {
+    progress = listener;
+    return { remove };
+  });
+  const result = { installed: true, versionName: '1.9.4', wirelessDebuggingOff: false, needsWatchSetup: false };
+  (Native.watchInstall as jest.Mock).mockImplementation(async () => {
+    progress(JSON.stringify({ phase: 'locating', percent: 12 }));
+    return JSON.stringify(result);
+  });
+  const onStep = jest.fn();
+  await expect(installOnWatch('', '', onStep)).resolves.toEqual(result);
+  expect(Native.watchInstall).toHaveBeenCalledWith('', '');
+  expect(onStep).toHaveBeenCalledWith({ phase: 'locating', percent: 12 });
+  expect(remove).toHaveBeenCalledTimes(1);
+});

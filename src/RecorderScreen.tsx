@@ -462,6 +462,8 @@ function WatchInstall({ hasWatchApp }: { hasWatchApp: boolean }) {
       pairing: t('Pairing with the watch…', 'الإقران مع الساعة…'),
       paired: t('Paired with the watch', 'تم الإقران مع الساعة'),
       connecting: t('Connecting to the watch…', 'الاتصال بالساعة…'),
+      locating: t('Pairing saved. Finding the watch connection automatically… Keep the watch awake on Wireless debugging.',
+        'تم حفظ الإقران. جارٍ العثور على اتصال الساعة تلقائيًا… أبقِ الساعة مستيقظة في شاشة التصحيح اللاسلكي.'),
       checking: t('Checking the watch…', 'فحص الساعة…'),
       installing: `${t('Installing on the watch', 'التثبيت على الساعة')} ${s.percent ?? 0}%`,
       finishing: t('Allowing the microphone and opening Nexus on the watch…', 'السماح بالميكروفون وفتح Nexus على الساعة…'),
@@ -542,8 +544,8 @@ function WatchInstall({ hasWatchApp }: { hasWatchApp: boolean }) {
             </>
           ) : (
             <Body>
-              {t('On the watch: Settings → Developer options → Wireless debugging → On. Then tap Update.',
-                'في الساعة: الإعدادات ← خيارات المطور ← التصحيح اللاسلكي ← تشغيل. ثم اضغط تحديث.')}
+              {t('Your pairing is saved. Leave Wireless debugging on and return to its main screen on the watch. Then tap below; no new code is needed.',
+                'تم حفظ الإقران. اترك التصحيح اللاسلكي مفعّلًا وعُد إلى شاشته الرئيسية على الساعة. ثم اضغط أدناه؛ لا حاجة لرمز جديد.')}
             </Body>
           )}
           <Body muted>{t('Keep the phone and watch on the same Wi-Fi and Nexus open until setup finishes.', 'أبقِ الهاتف والساعة على نفس شبكة Wi-Fi وتطبيق Nexus مفتوحًا حتى يكتمل الإعداد.')}</Body>
@@ -556,13 +558,16 @@ function WatchInstall({ hasWatchApp }: { hasWatchApp: boolean }) {
           ) : null}
           {busy && step ? <Body>{phase(step)}</Body> : null}
           {error ? <Body style={{ color: c.danger ?? '#b91c1c' }}>{error}</Body> : null}
-          <Button title={needsCode ? t('Pair & install', 'إقران وتثبيت') : label} busy={busy}
+          <Button title={needsCode ? t('Pair & install', 'إقران وتثبيت') : !i.installedAt ? t('Connect & install', 'اتصال وتثبيت') : label} busy={busy}
             disabled={i.busy || (needsCode && code.length !== 6)} onPress={go} />
+          {busy && step && ['searching', 'connecting', 'locating'].includes(step.phase) ? (
+            <Button title={t('Cancel search', 'إلغاء البحث')} secondary onPress={() => Native.watchInstallCancel()} />
+          ) : null}
           {!busy ? (
             <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
               {!manual ? (
                 <Pressable onPress={() => setManual(true)}>
-                  <Text style={{ color: c.primary }}>{t('Can’t find the watch?', 'لا يجد الساعة؟')}</Text>
+                  <Text style={{ color: c.primary }}>{t('Advanced: enter address manually', 'متقدم: إدخال العنوان يدويًا')}</Text>
                 </Pressable>
               ) : null}
               {!needsCode ? (

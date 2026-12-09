@@ -6,21 +6,30 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.security.Signature
 import java.util.Arrays
 
-/** Run only on a disposable emulator. No login, network requests, microphone or owner data needed. */
+/** Run only on a disposable emulator. No login, external network, microphone or owner data needed. */
 @RunWith(AndroidJUnit4::class)
 class WatchSetupDeviceTest {
   private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
+  @Test fun detectsAndroidWirelessDebuggingProtocolOnLoopback() {
+    // The QA runner explicitly enables Wireless debugging on its disposable emulator and supplies
+    // its real daemon port. Never change debugging settings automatically on an arbitrary device.
+    val port = InstrumentationRegistry.getArguments().getString("wirelessDebugPort")?.toIntOrNull()
+    assumeTrue("Optional real-adbd check requires wirelessDebugPort", port != null && port in 1..65535)
+    assertEquals(port, WatchConnectionFinder.find("127.0.0.1", listOf(port!!), 5_000))
+  }
+
   @Test fun embeddedWatchPackageMatchesPhoneVersionAndSigningIdentity() {
     val info = WatchInstaller.info(context).getJSONObject("bundled")
-    assertEquals(13L, info.getLong("versionCode"))
-    assertEquals("1.9.3", info.getString("versionName"))
+    assertEquals(BuildConfig.VERSION_CODE.toLong(), info.getLong("versionCode"))
+    assertEquals(BuildConfig.VERSION_NAME, info.getString("versionName"))
     val watch = context.packageManager.getPackageArchiveInfo(File(context.cacheDir, "nexus-watch.apk").path, PackageManager.GET_SIGNING_CERTIFICATES)!!
     val phone = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
     assertEquals(phone.packageName, watch.packageName)
