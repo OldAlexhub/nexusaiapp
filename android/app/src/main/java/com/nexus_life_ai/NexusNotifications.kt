@@ -65,6 +65,8 @@ class NexusSyncWorker(context:Context,params:WorkerParameters):Worker(context,pa
    try{if(body!=null){conn.requestMethod="POST";conn.doOutput=true;conn.outputStream.use{it.write(body.toString().toByteArray())}};if(conn.responseCode==401){if(renewed)throw SecurityException("Personal phone pairing needs renewal");session=JSONObject(PersonalDevice(applicationContext,store).connect());return request(path,body,true)};if(path.startsWith("/notifications/")&&body!=null&&conn.responseCode in listOf(404,409))return JSONObject();if(conn.responseCode !in 200..299)throw IllegalStateException("Nexus unavailable");return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})}finally{conn.disconnect()}
   }
   try{
+   // Refresh the recording schedule even when the app's UI and JS runtime are closed.
+   store.cacheSet("/settings",request("/settings").toString());RecorderQuietHours.settingsChanged(applicationContext)
    val pending=store.pending();val batch=JSONArray();for(i in 0 until pending.length()){val op=pending.getJSONObject(i);if(op.getString("status")=="pending"&&op.getLong("nextAttempt")<=System.currentTimeMillis()&&batch.length()<100)batch.put(op.getJSONObject("operation"))}
    if(batch.length()>0){val results=request("/sync",JSONObject().put("operations",batch)).getJSONArray("results");for(i in 0 until results.length()){val r=results.getJSONObject(i);store.pendingResult(r.getString("operationId"),r.getString("status"),r.toString())}}
    if(store.cacheGet("pendingPrayer")==null || store.cacheGet("pendingPrayer")=="null") NexusNotifications.applyPlan(applicationContext,store,request("/notifications/plan"))

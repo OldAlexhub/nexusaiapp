@@ -25,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.nexus_life_ai.audio.AacWriter
 import com.nexus_life_ai.audio.ChunkSegmenter
 import com.nexus_life_ai.audio.VoiceActivity
+import com.nexus_life_ai.audio.QuietHours
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -161,6 +162,7 @@ class NexusRecorderService : Service() {
       return JSONObject()
         .put("permitted", permitted(context))
         .put("config", config(context))
+        .put("quietHours", RecorderQuietHours.status(context))
         .put("running", s != null)
         .put("live", s?.liveState() ?: JSONObject.NULL)
         .put("queue", queue.summary(startOfToday()))
@@ -179,6 +181,7 @@ class NexusRecorderService : Service() {
   private val encoder = Executors.newSingleThreadExecutor { Thread(it, "NexusRecorderEncoder") }
   private lateinit var queue: NexusAudioQueue
   @Volatile private var settings = JSONObject()
+  @Volatile private var quietHours: QuietHours? = null
   @Volatile private var stopping = false
   @Volatile private var recording = false
   @Volatile private var speaking = false
@@ -219,6 +222,7 @@ class NexusRecorderService : Service() {
       ACTION_RESUME -> configure(this, JSONObject().put("enabled", true).put("pausedUntil", 0L))
     }
     val c = config(this)
+    quietHours = RecorderQuietHours.load(this)
     if (!c.optBoolean("enabled") || !permitted(this) || !signedIn(this)) { if (instance == null) stopSelf(); return START_NOT_STICKY }
     try {
       ServiceCompat.startForeground(this, NOTIFICATION, notification(c), if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
@@ -252,6 +256,13 @@ class NexusRecorderService : Service() {
   fun reconfigure(next: JSONObject) {
     settings = next
     live?.preference = next.optString("liveLanguages", "auto")
+    synchronized(lock) { lock.notifyAll() }
+    main.post { refreshNotification() }
+    emit(JSONObject().put("type", "state"))
+  }
+
+  fun refreshQuietHours() {
+    quietHours = RecorderQuietHours.load(this)
     synchronized(lock) { lock.notifyAll() }
     main.post { refreshNotification() }
     emit(JSONObject().put("type", "state"))
@@ -302,6 +313,8 @@ class NexusRecorderService : Service() {
   // ---------------------------------------------------------------- capture thread
 
   private fun pausedUntil() = settings.optLong("pausedUntil", 0L)
+  // Missing/invalid preferences pause capture until sync; never guess the owner's private hours.
+  private fun quietBlocked() = quietHours?.active() != false
 
   private fun audioSource(): Int = when (settings.optString("micSource")) {
     "mic" -> MediaRecorder.AudioSource.MIC
@@ -346,11 +359,12 @@ class NexusRecorderService : Service() {
     var failures = 0
     while (!stopping) {
       val until = pausedUntil()
-      if (until > System.currentTimeMillis() || !settings.optBoolean("enabled", true)) {
+      if (until > System.currentTimeMillis() || quietBlocked() || !settings.optBoolean("enabled", true)) {
         recording = false
         main.post { refreshNotification() }
         emit(JSONObject().put("type", "state"))
-        synchronized(lock) { if (!stopping) lock.wait(if (pausedUntil() > System.currentTimeMillis()) minOf(60_000L, maxOf(1L, pausedUntil() - System.currentTimeMillis())) else 1_000L) }
+        synchronized(lock) { if (!stopping) lock.wait(minOf(60_000L - System.currentTimeMillis() % 60_000,
+          if (pausedUntil() > System.currentTimeMillis()) maxOf(1L, pausedUntil() - System.currentTimeMillis()) else 60_000L)) }
         if (pausedUntil() in 1..System.currentTimeMillis()) configure(this, JSONObject().put("pausedUntil", 0L))
         continue
       }
@@ -372,8 +386,10 @@ class NexusRecorderService : Service() {
         main.post { refreshNotification() }
         emit(JSONObject().put("type", "state"))
         var frames = 0
-        while (!stopping && pausedUntil() <= System.currentTimeMillis() && settings.optBoolean("enabled", true)) {
+        while (!stopping && pausedUntil() <= System.currentTimeMillis() && !quietBlocked() && settings.optBoolean("enabled", true)) {
           val n = record.read(frame, 0, FRAME)
+          // Drop a frame that straddled the boundary before it reaches storage or live transcription.
+          if (quietBlocked()) break
           if (n <= 0) { if (n == AudioRecord.ERROR_DEAD_OBJECT || n == AudioRecord.ERROR_INVALID_OPERATION) break else continue }
           if (frames++ % 500 == 0) reanchor(record, base)
           val speech = vad.process(frame, n)
@@ -412,6 +428,7 @@ class NexusRecorderService : Service() {
         record.release()
         recording = false
         if (liveOn) { liveOn = false; live?.end() }
+        preroll.fill(0); prerollHead = 0
         segmenter.flush()?.let { handle(it) }
         position = segmenter.position
       }
@@ -522,6 +539,8 @@ class NexusRecorderService : Service() {
     val summary = runCatching { queue.summary(startOfToday()) }.getOrNull()
     val today = summary?.let { "${minutes(it.optLong("todayMs"))} today · ${minutes(it.optLong("todaySpeechMs"))} speech" } ?: ""
     val title = when {
+      quietHours == null -> "Recording paused: waiting for quiet hours settings"
+      quietHours?.active() == true -> "Recording paused: quiet hours"
       paused -> "Recording paused until " + android.text.format.DateFormat.getTimeFormat(this).format(Date(until))
       silenced && System.currentTimeMillis() - silencedSince > 5_000 -> "Microphone in use by a call or another app"
       lastError != null && !recording -> "Recorder needs attention"
@@ -536,8 +555,10 @@ class NexusRecorderService : Service() {
     val b = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_SERVICE).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-    if (paused) b.addAction(0, "Resume", action(43, ACTION_RESUME))
-    else { b.addAction(0, "Pause 15 min", action(44, ACTION_PAUSE, 15)); b.addAction(0, "Pause 1 h", action(45, ACTION_PAUSE, 60)) }
+    if (!quietBlocked()) {
+      if (paused) b.addAction(0, "Resume", action(43, ACTION_RESUME))
+      else { b.addAction(0, "Pause 15 min", action(44, ACTION_PAUSE, 15)); b.addAction(0, "Pause 1 h", action(45, ACTION_PAUSE, 60)) }
+    }
     b.addAction(0, "Stop", action(46, ACTION_STOP))
     return b.build()
   }

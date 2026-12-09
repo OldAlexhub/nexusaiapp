@@ -106,7 +106,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
  @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
  @ReactMethod fun cacheGet(key:String,p:Promise)=run(p){store.cacheGet(key)}
- @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);true}
+ @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);if(key=="/settings")RecorderQuietHours.settingsChanged(ctx);true}
  @ReactMethod fun enqueue(value:String,p:Promise)=run(p){store.enqueue(value);true}
  @ReactMethod fun pending(p:Promise)=run(p){store.pending().toString()}
  @ReactMethod fun pendingResult(id:String,status:String,error:String?,p:Promise)=run(p){store.pendingResult(id,status,error);true}

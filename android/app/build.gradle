@@ -89,6 +89,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 13
         versionName "1.9.3"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         def ticketFile = rootProject.file('../.local/personal-device.json')
         def ticket = ticketFile.exists() ? new groovy.json.JsonSlurper().parse(ticketFile).token : ''
         buildConfigField 'String', 'PERSONAL_DEVICE_TOKEN', groovy.json.JsonOutput.toJson(ticket)
@@ -128,6 +129,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

@@ -35,6 +35,7 @@ object WatchBridge {
     val state = JSONObject()
       .put("enabled", c.optBoolean("enabled")).put("running", s != null)
       .put("pausedUntil", c.optLong("pausedUntil")).put("watchMode", c.optString("watchMode", "follow"))
+      .put("quietHours", RecorderQuietHours.status(context))
       .put("classification", c.optString("classification", "personal")).put("at", System.currentTimeMillis())
     val request = PutDataMapRequest.create(STATE).apply { dataMap.putString("state", state.toString()) }.asPutDataRequest().setUrgent()
     Wearable.getDataClient(context).putDataItem(request)

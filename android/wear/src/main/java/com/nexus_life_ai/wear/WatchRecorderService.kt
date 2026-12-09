@@ -35,6 +35,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.Instant
+import com.nexus_life_ai.audio.QuietHours
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -63,6 +64,10 @@ class WatchRecorderService : Service() {
     fun permitted(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     fun armed(context: Context) = prefs(context).getBoolean("armed", false)
     fun phoneState(context: Context): JSONObject? = prefs(context).getString("phoneState", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    private fun quietHours(context: Context): QuietHours? {
+      val hours = phoneState(context)?.optJSONObject("quietHours")
+      return QuietHours.parse(hours?.optString("start"), hours?.optString("end"), hours?.optString("timezone"))
+    }
     fun clips(context: Context) = File(context.filesDir, "clips").apply { mkdirs() }
 
     fun arm(context: Context) {
@@ -86,6 +91,8 @@ class WatchRecorderService : Service() {
       val state = phoneState(context)
       val mode = state?.optString("watchMode", "follow") ?: "follow"
       if (mode == "off") return "Turned off in the phone app"
+      val hours = quietHours(context) ?: return "Waiting for quiet hours from phone"
+      if (hours.active()) return "Quiet hours"
       if (p.getLong("pausedUntil", 0) > System.currentTimeMillis()) return "Paused on the watch"
       if (mode == "follow") {
         if (state == null) return "Waiting for the phone app"
@@ -204,7 +211,8 @@ class WatchRecorderService : Service() {
   }
 
   @Volatile private var recheck = false
-  fun wake() { recheck = true; synchronized(lock) { lock.notifyAll() }; main.post { publishStatus(this) } }
+  @Volatile private var schedule: QuietHours? = null
+  fun wake() { schedule = quietHours(this); recheck = true; synchronized(lock) { lock.notifyAll() }; main.post { publishStatus(this) } }
 
   fun shutdown() {
     if (stopping) return
@@ -278,12 +286,13 @@ class WatchRecorderService : Service() {
     val frame = ShortArray(FRAME)
     var position = 0L
     while (!stopping) {
+      schedule = quietHours(this)
       val reason = blocker(this)
       if (reason != null) {
         recording = false
         updateNotification(reason)
         main.post { publishStatus(this) }
-        synchronized(lock) { if (!stopping) lock.wait(60_000) }
+        synchronized(lock) { if (!stopping) lock.wait(60_000L - System.currentTimeMillis() % 60_000) }
         continue
       }
       val record = openRecorder()
@@ -296,9 +305,11 @@ class WatchRecorderService : Service() {
         main.post { publishStatus(this) }
         var frames = 0
         while (!stopping) {
+          if (schedule?.active() != false) break
           // A phone pause arrives as a wake-up; battery and storage are re-checked every 30 s.
           if (recheck || (frames % 1500 == 0 && frames > 0)) { recheck = false; if (blocker(this) != null) break }
           val n = record.read(frame, 0, FRAME)
+          if (schedule?.active() != false) break
           if (n <= 0) { if (n == AudioRecord.ERROR_DEAD_OBJECT) break else continue }
           if (frames++ % 500 == 0) {
             val ts = AudioTimestamp()

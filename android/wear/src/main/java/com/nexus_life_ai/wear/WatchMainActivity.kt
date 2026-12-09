@@ -59,6 +59,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import com.nexus_life_ai.audio.QuietHours
 
 private val Green = Color(0xFF34D399)
 private val Amber = Color(0xFFFBBF24)
@@ -70,7 +71,7 @@ private val Panel = Color(0xFF1F2023)
 private data class Snapshot(
   val armed: Boolean, val recording: Boolean, val reason: String?, val pausedHere: Boolean,
   val levelDb: Double, val noiseDb: Double, val speaking: Boolean,
-  val mode: String, val phoneEnabled: Boolean?, val phonePausedUntil: Long,
+  val mode: String, val phoneEnabled: Boolean?, val phonePausedUntil: Long, val phoneQuiet: Boolean?,
   val clipsToday: Int, val lastClipAt: Long, val pending: Int, val battery: Int,
 )
 
@@ -78,6 +79,7 @@ private fun snapshot(context: Context): Snapshot {
   val p = WatchRecorderService.prefs(context)
   val s = WatchRecorderService.instance
   val phone = WatchRecorderService.phoneState(context)
+  val hours = phone?.optJSONObject("quietHours")
   val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
   return Snapshot(
     armed = WatchRecorderService.armed(context),
@@ -88,6 +90,7 @@ private fun snapshot(context: Context): Snapshot {
     mode = phone?.optString("watchMode", "follow") ?: "follow",
     phoneEnabled = phone?.optBoolean("enabled"),
     phonePausedUntil = phone?.optLong("pausedUntil") ?: 0L,
+    phoneQuiet = QuietHours.parse(hours?.optString("start"), hours?.optString("end"), hours?.optString("timezone"))?.active(),
     clipsToday = if (p.getString("clipsDay", "") == java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(Date())) p.getInt("clipsToday", 0) else 0,
     lastClipAt = p.getLong("lastClipAt", 0),
     pending = WatchRecorderService.clips(context).listFiles()?.count { it.name.endsWith(".m4a") } ?: 0,
@@ -230,9 +233,11 @@ private fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit) {
           Info("Phone recorder", when {
             state.phoneEnabled == null -> "Not heard from yet"
             state.phoneEnabled == false -> "Off"
+            state.phoneQuiet == null -> "Waiting for settings"
+            state.phoneQuiet == true -> "Quiet hours"
             state.phonePausedUntil > now -> "Paused until " + DateFormat.getTimeFormat(context).format(Date(state.phonePausedUntil))
             else -> "Recording"
-          }, if (state.phoneEnabled == true && state.phonePausedUntil <= now) Green else Amber)
+          }, if (state.phoneEnabled == true && state.phoneQuiet == false && state.phonePausedUntil <= now) Green else Amber)
           Info("Mode", when (state.mode) { "always" -> "Always on"; "off" -> "Off"; else -> "Follows phone" })
           Info("Clips today", state.clipsToday.toString())
           if (state.lastClipAt > 0) Info("Last clip", DateUtils.getRelativeTimeSpanString(state.lastClipAt, now, DateUtils.MINUTE_IN_MILLIS).toString())

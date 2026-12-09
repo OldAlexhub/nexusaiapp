@@ -86,8 +86,12 @@ export function RecorderScreen({ navigation }: any) {
 
   const config = status?.config;
   const paused = (config?.pausedUntil ?? 0) > Date.now();
+  const hours = status?.quietHours;
+  const quiet = !!hours && (!hours.configured || hours.active);
   const state = !config?.enabled
     ? t('Recorder is off', 'المسجل متوقف')
+    : quiet
+      ? hours?.configured ? t('Paused for quiet hours', 'متوقف خلال ساعات الهدوء') : t('Waiting for quiet hours to sync', 'بانتظار مزامنة ساعات الهدوء')
     : paused
       ? t('Paused until ', 'متوقف حتى ') + time(config.pausedUntil)
       : !status?.running
@@ -108,15 +112,15 @@ export function RecorderScreen({ navigation }: any) {
       <Heading
         title={t('Recorder', 'المسجل')}
         subtitle={t(
-          'Your phone listens all day; your watch double-checks. Nexus turns conversations into moments.',
-          'هاتفك يستمع طوال اليوم وساعتك تتحقق. يحوّل Nexus المحادثات إلى لحظات.',
+          'Your phone and watch listen outside your quiet hours. Nexus organizes your conversations.',
+          'يستمع هاتفك وساعتك خارج ساعات الهدوء. ينظّم Nexus محادثاتك.',
         )}
       />
       <ErrorBox error={error} />
 
       <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {config?.enabled && !paused ? (
+          {config?.enabled && !paused && !quiet ? (
             <Mic size={26} color={c.primary} />
           ) : (
             <MicOff size={26} color={c.muted} />
@@ -126,7 +130,7 @@ export function RecorderScreen({ navigation }: any) {
             {status?.lastError ? <Body muted>{status.lastError}</Body> : null}
           </View>
         </View>
-        {status?.running && status.recording && !paused && (
+        {status?.running && status.recording && !paused && !quiet && (
           <LevelMeter level={level} noise={noise} speech={speech} />
         )}
         {!status?.permitted && (
@@ -134,6 +138,13 @@ export function RecorderScreen({ navigation }: any) {
             {t('Microphone access is needed.', 'يلزم السماح بالوصول إلى الميكروفون.')}
           </Body>
         )}
+        {hours?.configured ? (
+          <Body muted>
+            {hours.start === hours.end
+              ? t('Quiet hours are disabled in server settings.', 'ساعات الهدوء معطلة في إعدادات الخادم.')
+              : `${t('Both microphones pause daily', 'يتوقف الميكروفونان يوميًا')} ${hours.start}–${hours.end} (${hours.timezone}). ${t('Recording resumes automatically afterward if enabled.', 'يُستأنف التسجيل تلقائيًا بعدها إذا كان مفعّلًا.')}`}
+          </Body>
+        ) : null}
         {!config?.enabled || !status?.running ? (
           <Button
             title={t('Start recording', 'بدء التسجيل')}
@@ -141,7 +152,7 @@ export function RecorderScreen({ navigation }: any) {
             onPress={() => act('start', startRecorder)}
           />
         ) : null}
-        {config?.enabled && status?.running && !paused && (
+        {config?.enabled && status?.running && !paused && !quiet && (
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
               <Button secondary title={t('Pause 15 min', 'إيقاف 15 د')} busy={busy === 'p15'}
@@ -153,7 +164,7 @@ export function RecorderScreen({ navigation }: any) {
             </View>
           </View>
         )}
-        {config?.enabled && paused && (
+        {config?.enabled && paused && !quiet && (
           <Button title={t('Resume now', 'استئناف الآن')} busy={busy === 'resume'}
             onPress={() => act('resume', () => Native.recorderResume())} />
         )}
@@ -412,7 +423,7 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
         value={status?.config.watchMode ?? 'follow'}
         options={[
           { value: 'follow', label: t('Follow the phone recorder', 'يتبع مسجل الهاتف') },
-          { value: 'always', label: t('Always on (even when the phone is paused)', 'يعمل دائمًا (حتى عند إيقاف الهاتف)') },
+          { value: 'always', label: t('Independent of phone (still follows quiet hours)', 'مستقل عن الهاتف (يلتزم بساعات الهدوء)') },
           { value: 'off', label: t('Off', 'متوقف') },
         ]}
         onChange={onMode}

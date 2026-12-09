@@ -32,6 +32,7 @@ export type RecorderStatus = {
   permitted: boolean;
   config: RecorderConfig;
   running: boolean;
+  quietHours?: { configured: boolean; active: boolean; start: string | null; end: string | null; timezone: string | null };
   recording?: boolean;
   speaking?: boolean;
   silenced?: boolean;
