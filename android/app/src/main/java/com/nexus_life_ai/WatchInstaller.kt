@@ -190,6 +190,7 @@ object WatchInstaller {
         val output = watch.shell(if (installed == null) "am start -W -n $ACTIVITY --ez $ARM_EXTRA true" else "am start -W -n $ACTIVITY")
         output.lineSequence().any { it.trim() == "Status: ok" }
       }.getOrDefault(false)
+      runCatching { WatchBridge.publish(context) }
       p.edit().putString("host", host).putLong("installedAt", System.currentTimeMillis()).putString("installedVersion", bundled.versionName).apply()
       // Wireless debugging is only needed for the install; switching it off ends this connection.
       // Do not claim success just because ADB accepted a stream. Some watches reject the setting;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Switch,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { modules, classifications } from '../shared/core/index';
-import { Native, saveCache, cached } from './native';
+import { Native, saveCache } from './native';
 import { read, request, synchronize, refreshPending } from './services';
 import { useApp } from './state';
 import {
@@ -326,6 +326,10 @@ export function SettingsScreen({ navigation }: any) {
             value={form.quietEnd}
             onChangeText={v => setForm({ ...form, quietEnd: v })}
           />
+          <Body muted>
+            {t('Quiet hours also pause both microphones. Recording resumes afterward if enabled. Equal start and end times disable quiet hours.',
+              'توقف ساعات الهدوء الميكروفونين أيضًا. يُستأنف التسجيل بعدها إذا كان مفعّلًا. تساوي وقت البداية والنهاية يعطل ساعات الهدوء.')}
+          </Body>
           <Input
             label={t('Daily notification limit', 'الحد اليومي للتنبيهات')}
             value={String(form.dailyNotificationLimit)}

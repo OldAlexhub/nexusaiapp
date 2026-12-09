@@ -13,9 +13,11 @@ The MemoMind One glasses are retired. Nexus now records all day with the phone's
 
 Install:
 
-1. Phone: install `artifacts/Nexus-Life-AI-1.9.1.apk` over 1.8 or 1.9; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
-2. Watch (two steps; the watch needs Wi-Fi only for these few minutes): on the watch, open Settings > Developer options > Wireless debugging > **Pair new device**. On the PC, run `powershell -File scripts/Install-Watch.ps1` and type the address and code the watch shows. The script pairs, finds the watch and installs the newest watch APK. Then open Nexus on the watch, tap **Start watch mic**, allow the microphone, and turn the watch Wi-Fi back off. Day to day the watch reaches the phone over Bluetooth.
+1. Phone: install `artifacts/Nexus-Life-AI-1.9.3.apk` over the previous release; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
+2. Watch: keep both devices on the same Wi-Fi. On the watch, open Settings > Developer options > Wireless debugging > **Pair new device**. In the phone's Recorder > Galaxy Watch card, tap **Install on watch**, enter the six-digit code, and keep Nexus open until it finishes. The phone carries the matching watch APK, pairs, installs it, grants microphone access and opens the watch app. Check that Wireless debugging is off afterward; Wi-Fi can then be turned off. Later updates reuse the pairing. If discovery fails after pairing, use the separate connection address from the main Wireless debugging screen. `scripts/Install-Watch.ps1` remains available as a PC alternative.
 3. Build: `powershell -File scripts/Build-AndroidRelease.ps1` builds and signs both APKs with `.local/signing`; the same key is required for every update.
+
+**Quiet hours (1.9.3):** both microphones follow the existing server settings `quietStart`, `quietEnd` and `timezone`, including the watch's independent mode. They stop capture during that window and resume afterward if still enabled. Equal start/end times disable quiet hours. The last synced schedule works offline; changes arrive on app sync or the Android background sync (normally every 15 minutes, subject to OS delays). Until settings are available, recording waits. Existing clips can still upload and be transcribed during quiet hours. Your server AI remains the only AI provider.
 
 Sections below are historical.
 

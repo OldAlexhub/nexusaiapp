@@ -19,7 +19,7 @@ class WatchSetupDeviceTest {
 
   @Test fun embeddedWatchPackageMatchesPhoneVersionAndSigningIdentity() {
     val info = WatchInstaller.info(context).getJSONObject("bundled")
-    assertEquals(13, info.getLong("versionCode"))
+    assertEquals(13L, info.getLong("versionCode"))
     assertEquals("1.9.3", info.getString("versionName"))
     val watch = context.packageManager.getPackageArchiveInfo(File(context.cacheDir, "nexus-watch.apk").path, PackageManager.GET_SIGNING_CERTIFICATES)!!
     val phone = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
