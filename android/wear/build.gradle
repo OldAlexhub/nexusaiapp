@@ -15,8 +15,8 @@ android {
         applicationId "com.nexus_life_ai"
         minSdkVersion 30
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "1.9.5"
+        versionCode 16
+        versionName "1.9.6"
     }
     buildFeatures { compose true }
     compileOptions {

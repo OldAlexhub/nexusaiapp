@@ -20,6 +20,7 @@ import android.sun.security.x509.X500Name
 import android.sun.security.x509.X509CertImpl
 import android.sun.security.x509.X509CertInfo
 import android.util.Base64
+import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
@@ -186,13 +187,18 @@ object WatchInstaller {
       val (h, port) = candidates[candidateIndex++]
       checkCancelled()
       val attempt = Link(id)
+      var phase = "authentication"
       try {
-        if (attempt.connect(h, port) && attempt.shell("getprop ro.build.characteristics").contains("watch")) {
+        val connected = attempt.connect(h, port)
+        phase = "watch identification"
+        if (connected && attempt.shell("getprop ro.build.characteristics").contains("watch")) {
           link = attempt; host = h
           p.edit().putString("host", h).putInt("port", port).apply()
           break
         }
       } catch (e: Exception) {
+        // Phase and exception type only: never log identity material, addresses or command output.
+        Log.w("NexusWatchInstall", "$phase failed (${e.javaClass.simpleName})")
         if (e is AdbAuthenticationFailedException || e is AdbPairingRequiredException) refused = true
       }
       runCatching { attempt.close() }
@@ -261,7 +267,8 @@ object WatchInstaller {
   /** Streams the APK into `cmd package install`, reporting whole percents. */
   private fun push(link: Link, apk: File, onPercent: (Int) -> Unit): String {
     val size = apk.length()
-    link.openStream("exec:cmd package install -r -S $size").use { stream ->
+    val marker = WatchCommandOutput.marker()
+    link.openStream("exec:" + WatchCommandOutput.command("cmd package install -r -S $size", marker)).use { stream ->
       val out = stream.openOutputStream()
       val buffer = ByteArray(64 * 1024)
       var sent = 0L
@@ -277,12 +284,16 @@ object WatchInstaller {
         }
       }
       out.flush()
-      return stream.openInputStream().readBytes().toString(Charsets.UTF_8)
+      return WatchCommandOutput.read(stream.openInputStream(), marker)
     }
   }
 
-  private fun Link.shell(command: String): String =
-    openStream("exec:$command").use { it.openInputStream().readBytes().toString(Charsets.UTF_8) }
+  private fun Link.shell(command: String): String {
+    val marker = WatchCommandOutput.marker()
+    return openStream("exec:" + WatchCommandOutput.command(command, marker)).use {
+      WatchCommandOutput.read(it.openInputStream(), marker)
+    }
+  }
 
   /** "192.168.1.20:37123" → host and port; a bare IP gives port 0 (used only to pick the watch). */
   internal fun parseAddress(text: String): Pair<String, Int>? {
