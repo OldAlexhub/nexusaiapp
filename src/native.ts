@@ -1,13 +1,18 @@
 import { NativeModules, NativeEventEmitter } from 'react-native';
 export const Native = NativeModules.NexusNative as {
   uuid(): Promise<string>;
-  captureService(enabled: boolean): Promise<boolean>;
-  captureServiceStatus(): Promise<boolean>;
-  captureStandbyStatus(): Promise<string>;
-  captureAutomatic(enabled: boolean): Promise<boolean>;
-  glassesSession(enabled: boolean): Promise<boolean>;
-  glassesSessionStatus(): Promise<string>;
-  openMemoMind(): Promise<boolean>;
+  recorderStart(): Promise<boolean>;
+  recorderStop(): Promise<boolean>;
+  recorderPause(minutes: number): Promise<boolean>;
+  recorderResume(): Promise<boolean>;
+  recorderEnsure(): Promise<boolean>;
+  recorderStatus(): Promise<string>;
+  recorderConfigure(patch: string): Promise<string>;
+  recorderRecent(limit: number): Promise<string>;
+  recorderUploadNow(): Promise<boolean>;
+  playRecording(chunkId: string, offsetMs: number): Promise<boolean>;
+  stopPlayback(): Promise<boolean>;
+  openAppSettings(): void;
   getSession(): Promise<string | null>;
   connectPersonal(token: string | null): Promise<string>;
   copyText(text: string): Promise<boolean>;
@@ -30,6 +35,11 @@ export const Native = NativeModules.NexusNative as {
   scheduleNotifications(plan: string): Promise<boolean>;
   status(): Promise<string>;
   exactAlarmSettings(): void;
+  autopilotConfigure(config: string): Promise<boolean>;
+  autopilotApply(group: 'worship', items: string): Promise<boolean>;
+  autopilotStatus(): Promise<string>;
+  autopilotTest(): Promise<boolean>;
+  batterySettings(): void;
   getLocation(): Promise<string>;
   consumeShare(): Promise<string | null>;
   pickTranscript(): Promise<string | null>;

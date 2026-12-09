@@ -1,6 +1,31 @@
 # Nexus Life AI Android
 
-Personal companion to MemoMind One. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
+Personal phone and Galaxy Watch companion. Android lives here; the backend and its public dashboard live separately in ../server. The fixed personal server is **https://nexuslife.server.oldalexhub.com**.
+
+## Version 1.9 - phone and Galaxy Watch recorder (2026-12-08)
+
+The MemoMind One glasses are retired. Nexus now records all day with the phone's own microphone, and the Galaxy Watch adds a second microphone. Audio is uploaded to your server, archived and transcribed there. Nexus turns each conversation into memories and proposed follow-ups. The phone's on-device recognizer shows a live draft and covers server outages. Details: [recorder](../server/docs/NEXUS_PHONE_RECORDER.md).
+
+- **Recorder screen** (Today > Recorder): live level, pause 15 min or 1 h, resume, stop, live draft, today's conversations with playback and summaries, upload queue, server transcriber and archive status, watch status, and settings: privacy category, live draft languages, keep silent audio, Wi-Fi only, local days, quality, microphone source, vocabulary.
+- **Notification**: shows recording or paused state, with Pause and Resume actions. After a reboot or system kill, Android 14+ requires one tap on "Resume recording", or opening the app.
+- **Offline**: recordings queue on the phone and upload when online; sign-out waits until they reach the server.
+- Autopilot alerts are ordinary notifications; Galaxy Wearable mirrors them to the watch.
+
+Install:
+
+1. Phone: install `artifacts/Nexus-Life-AI-1.9.apk` over 1.8; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
+2. Watch: enable Developer options > ADB debugging and Wireless debugging on the watch, then `adb pair <ip:port>`, `adb connect <ip:port>` and `adb install artifacts/Nexus-Life-AI-Watch-1.9.apk`. Open Nexus on the watch, tap **Start watch mic** and allow the microphone.
+3. Build: `powershell -File scripts/Build-AndroidRelease.ps1` builds and signs both APKs with `.local/signing`; the same key is required for every update.
+
+Sections below are historical.
+
+## Version 1.8 — Autopilot (hands-free glasses alerts)
+
+Settings → **Autopilot** schedules, with no further taps: the five prayer times, remembrance after each prayer (Sahih Muslim 591, 597), morning and evening remembrance (Abu Dawud 5082), a daily Quran portion that advances each day (Tanzil text, Pickthall meaning), Friday preparation, device-calendar alerts before each event, and a morning agenda. Items are ordinary Android notifications; the official MemoMind app forwards them to the glasses through its own notification access, so they do not depend on the Nexus plugin being open. Worship text is bundled and attributed, never generated. Calendar items are read on the phone from every account synced to the device calendar.
+
+Autopilot keeps a rolling seven days armed (calendar: two days) and refreshes on app resume, the 15-minute background checks, boot, app update and whenever the MemoMind glasses connect over Bluetooth — which also restores glasses standby. When enabled, it replaces the server's short "Morning/Evening remembrance" and "Friday reading" presets so the glasses never show both. Professional reminders (meetings) now show their text; only restricted records stay hidden.
+
+One-time setup: calendar and nearby-devices permissions, exact alarms, unrestricted battery, and in MemoMind keep notification display on with Nexus Life AI allowed. The Autopilot screen shows each as a checklist and can send a test to the glasses.
 
 ## Use version 1.7
 

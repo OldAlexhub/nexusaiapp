@@ -43,20 +43,45 @@ class NexusPackage:ReactPackage {
 class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaModule(ctx),ActivityEventListener {
  private val executor=Executors.newCachedThreadPool();private val store=NexusStore(ctx);private val chat=ChatGptSession(ctx,store)
  private var picker:Promise?=null;private var tts:TextToSpeech?=null;private var lastIntent:Int=0
- init{ctx.addActivityEventListener(this);NexusNotifications.channel(ctx);NexusNotifications.enqueueSync(ctx)}
+ init{ctx.addActivityEventListener(this);NexusNotifications.channel(ctx);NexusNotifications.enqueueSync(ctx);NexusRecorderService.listener={emit("NexusRecorderLive",it)}}
  override fun getName()="NexusNative"
  private fun run(p:Promise,fn:()->Any?){executor.execute{try{p.resolve(fn())}catch(e:Exception){p.reject("NEXUS_ERROR",e.message?:"Operation could not be completed")}}}
- private fun emit(name:String,value:String){ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(name,value)}
+ private fun emit(name:String,value:String){if(ctx.hasActiveReactInstance())runCatching{ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(name,value)}}
  @ReactMethod fun addListener(name:String){}
  @ReactMethod fun removeListeners(count:Int){}
  @ReactMethod fun uuid(p:Promise){p.resolve(UUID.randomUUID().toString())}
- @ReactMethod fun captureService(enabled:Boolean,p:Promise){try{if(enabled){check(ctx.currentActivity!=null){"Open Nexus to start transcription"};NexusCaptureService.start(ctx)}else NexusCaptureService.stop(ctx);p.resolve(true)}catch(e:Exception){p.reject("CAPTURE_SERVICE",e.message)}}
- @ReactMethod fun captureServiceStatus(p:Promise){p.resolve(NexusCaptureService.active)}
- @ReactMethod fun captureStandbyStatus(p:Promise){p.resolve(JSONObject().put("active",NexusCaptureService.active).put("automatic",store.secureGet("capture_automatic")!="false").toString())}
- @ReactMethod fun captureAutomatic(enabled:Boolean,p:Promise){try{store.secureSet("capture_automatic",enabled.toString());if(!enabled)NexusCaptureService.stop(ctx);p.resolve(true)}catch(e:Exception){p.reject("CAPTURE_STANDBY",e.message)}}
- @ReactMethod fun glassesSession(enabled:Boolean,p:Promise){try{if(enabled){check(ctx.currentActivity!=null){"Open Nexus to start a glasses session"};NexusGlassesService.start(ctx)}else NexusGlassesService.stop(ctx);store.secureSet("glasses_automatic",enabled.toString());p.resolve(true)}catch(e:Exception){p.reject("GLASSES_SESSION",e.message)}}
- @ReactMethod fun glassesSessionStatus(p:Promise){p.resolve(JSONObject().put("active",NexusGlassesService.until>System.currentTimeMillis()).put("until",NexusGlassesService.until).put("automatic",store.secureGet("glasses_automatic")!="false").toString())}
- @ReactMethod fun openMemoMind(p:Promise){try{val intent=ctx.packageManager.getLaunchIntentForPackage("com.memomind.ai.aphrodite")?:throw IllegalStateException("Install the official MemoMind app first");ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));p.resolve(true)}catch(e:Exception){p.reject("MEMOMIND_UNAVAILABLE",e.message)}}
+ // ---- Recorder (phone microphone + Galaxy Watch) ----
+ @ReactMethod fun recorderStart(p:Promise){try{check(ctx.currentActivity!=null){"Open Nexus to start recording"};NexusRecorderService.start(ctx);p.resolve(true)}catch(e:Exception){p.reject("RECORDER",e.message)}}
+ @ReactMethod fun recorderStop(p:Promise)=run(p){NexusRecorderService.stop(ctx);true}
+ @ReactMethod fun recorderPause(minutes:Double,p:Promise)=run(p){NexusRecorderService.pause(ctx,minutes.toInt());true}
+ @ReactMethod fun recorderResume(p:Promise)=run(p){NexusRecorderService.resume(ctx);true}
+ @ReactMethod fun recorderEnsure(p:Promise)=run(p){NexusRecorderService.ensure(ctx,ctx.currentActivity!=null);runCatching{WatchBridge.publish(ctx)};true}
+ @ReactMethod fun recorderStatus(p:Promise)=run(p){NexusRecorderService.status(ctx).toString()}
+ @ReactMethod fun recorderConfigure(patch:String,p:Promise)=run(p){NexusRecorderService.configure(ctx,JSONObject(patch)).toString()}
+ @ReactMethod fun recorderRecent(limit:Double,p:Promise)=run(p){NexusAudioQueue.get(ctx).recent(limit.toInt()).toString()}
+ @ReactMethod fun recorderUploadNow(p:Promise)=run(p){NexusAudioQueue.get(ctx).retryRejected();AudioUploadWorker.schedule(ctx);true}
+ private var player:android.media.MediaPlayer?=null
+ /** Plays a chunk from the phone if it is still stored here, otherwise streams it from the server archive. */
+ @ReactMethod fun playRecording(chunkId:String,offsetMs:Double,p:Promise){
+  if(!chunkId.matches(Regex("[0-9a-f-]{36}"))){p.reject("PLAYBACK","Choose a recording");return}
+  executor.execute{try{
+   val local=NexusAudioQueue.get(ctx).localPath(chunkId)?.let{File(it)}?.takeIf{it.exists()}
+   val session=if(local==null)JSONObject(store.secureGet("nexus_session")?:throw IllegalStateException("Connect to Nexus first")) else null
+   Handler(Looper.getMainLooper()).post{try{
+    player?.release()
+    player=android.media.MediaPlayer().apply{
+     setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+     if(local!=null)setDataSource(local.path) else setDataSource(ctx,Uri.parse(session!!.getString("baseUrl").trimEnd('/')+"/api/audio/chunks/$chunkId/audio"),mapOf("Authorization" to "Bearer "+session.getString("token"),"X-Nexus-Client" to "android"))
+     setOnPreparedListener{it.seekTo(offsetMs.toInt().coerceAtLeast(0));it.start();p.resolve(true)}
+     setOnErrorListener{_,what,_->p.reject("PLAYBACK","This recording could not be played ($what)");emit("NexusPlayback","{\"state\":\"error\"}");true}
+     setOnCompletionListener{emit("NexusPlayback","{\"state\":\"done\",\"id\":\"$chunkId\"}")}
+     prepareAsync()
+    }
+   }catch(e:Exception){p.reject("PLAYBACK",e.message)}}
+  }catch(e:Exception){p.reject("PLAYBACK",e.message)}}
+ }
+ @ReactMethod fun stopPlayback(p:Promise){Handler(Looper.getMainLooper()).post{player?.release();player=null;p.resolve(true)}}
+ @ReactMethod fun openAppSettings(){ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
  @ReactMethod fun chooseDateTime(initial:Double,withTime:Boolean,p:Promise){Handler(Looper.getMainLooper()).post{
   val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open the app to choose a date");return@post}
   val value=Calendar.getInstance().apply{timeInMillis=if(initial>0)initial.toLong()else System.currentTimeMillis()}
@@ -74,9 +99,9 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun getSession(p:Promise)=run(p){store.secureGet("nexus_session")}
  @ReactMethod fun connectPersonal(token:String?,p:Promise)=run(p){PersonalDevice(ctx,store).connect(token)}
  @ReactMethod fun copyText(text:String,p:Promise)=run(p){require(text.length<=100000);(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Nexus briefing",text));true}
- @ReactMethod fun ensureSynced(p:Promise)=run(p){store.ensureSynced();true}
- @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
- @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusGlassesService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
+ @ReactMethod fun ensureSynced(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();true}
+ @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
+ @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
  @ReactMethod fun cacheGet(key:String,p:Promise)=run(p){store.cacheGet(key)}
  @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);true}
  @ReactMethod fun enqueue(value:String,p:Promise)=run(p){store.enqueue(value);true}
@@ -84,7 +109,17 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun pendingResult(id:String,status:String,error:String?,p:Promise)=run(p){store.pendingResult(id,status,error);true}
  @ReactMethod fun resolvePending(id:String,replacement:String,p:Promise)=run(p){store.resolvePending(id,replacement);true}
  @ReactMethod fun scheduleNotifications(plan:String,p:Promise)=run(p){NexusNotifications.applyPlan(ctx,store,JSONObject(plan));true}
- @ReactMethod fun status(p:Promise)=run(p){JSONObject().put("notifications",NotificationManagerCompat.from(ctx).areNotificationsEnabled()).put("exactAlarms",Build.VERSION.SDK_INT<31||ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()).put("location",ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED).put("timezone",java.util.TimeZone.getDefault().id).put("memomindConnection","unverified").put("audioRoute","system_managed").toString()}
+ @ReactMethod fun status(p:Promise)=run(p){JSONObject().put("notifications",NotificationManagerCompat.from(ctx).areNotificationsEnabled()).put("exactAlarms",Build.VERSION.SDK_INT<31||ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()).put("location",ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED).put("timezone",java.util.TimeZone.getDefault().id).put("microphone",NexusRecorderService.permitted(ctx)).toString()}
+ @ReactMethod fun autopilotConfigure(config:String,p:Promise)=run(p){
+  JSONObject(config);store.cacheSet("autopilot",config)
+  // Re-apply the last server plan so replaced worship presets are withdrawn immediately.
+  store.cacheGet("notification_plan")?.let{NexusNotifications.applyPlan(ctx,store,JSONObject(it))}
+  NexusAutopilot.refreshCalendar(ctx);true
+ }
+ @ReactMethod fun autopilotApply(group:String,items:String,p:Promise)=run(p){require(group=="worship");NexusAutopilot.applyLocal(ctx,store,group,JSONArray(items));true}
+ @ReactMethod fun autopilotStatus(p:Promise)=run(p){NexusAutopilot.status(ctx,store).toString()}
+ @ReactMethod fun autopilotTest(p:Promise)=run(p){NexusNotifications.post(ctx,"local:test:"+System.currentTimeMillis(),"Nexus → your watch","If you can read this on your Galaxy Watch, Nexus Autopilot reaches you hands-free.","personal");true}
+ @ReactMethod fun batterySettings(){ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,Uri.parse("package:"+ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
  @ReactMethod fun exactAlarmSettings(){if(Build.VERSION.SDK_INT>=31)ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
  @ReactMethod fun getLocation(p:Promise){
   if(ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)!=PackageManager.PERMISSION_GRANTED){p.reject("LOCATION_DENIED","Location permission is not enabled. Manual location remains available.");return}
@@ -94,7 +129,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   handler.post{try{manager.requestLocationUpdates(provider,0L,0f,listener,Looper.getMainLooper());handler.postDelayed({if(done.compareAndSet(false,true)){manager.removeUpdates(listener);p.reject("LOCATION_TIMEOUT","Location could not be refreshed. Your previous location is retained.")}},15000)}catch(e:Exception){if(done.compareAndSet(false,true))p.reject("LOCATION_UNAVAILABLE","Enable system location or use manual coordinates.")}}
  }
  private fun readShared(intent:Intent?):String? {if(intent==null)return null;val identity=System.identityHashCode(intent);if(identity==lastIntent)return null;val text=intent.getStringExtra(Intent.EXTRA_TEXT);val uri=if(Build.VERSION.SDK_INT>=33)intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri::class.java)else @Suppress("DEPRECATION") (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM));if(intent.action!=Intent.ACTION_SEND)return null
-  val content=text?:uri?.let{readText(it)}?:return null;require(content.length<=500000){"Choose a transcript smaller than 500 KB"};lastIntent=identity;return JSONObject().put("title",intent.getStringExtra(Intent.EXTRA_SUBJECT)?:"MemoMind import").put("text",content).put("filename","shared-transcript.txt").toString()
+  val content=text?:uri?.let{readText(it)}?:return null;require(content.length<=500000){"Choose a transcript smaller than 500 KB"};lastIntent=identity;return JSONObject().put("title",intent.getStringExtra(Intent.EXTRA_SUBJECT)?:"Shared transcript").put("text",content).put("filename","shared-transcript.txt").toString()
  }
  private fun readText(uri:Uri):String {val stream=ctx.contentResolver.openInputStream(uri)?:throw IllegalStateException("File cannot be opened");stream.use{val out=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192);while(out.size()<=500000){val count=it.read(buffer,0,minOf(buffer.size,500001-out.size()));if(count<0)break;out.write(buffer,0,count)};val bytes=out.toByteArray();require(bytes.size<=500000){"Choose a text file smaller than 500 KB"};return String(bytes,Charsets.UTF_8)}}
  @ReactMethod fun consumeShare(p:Promise)=run(p){readShared(ctx.currentActivity?.intent)}
@@ -157,5 +192,5 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun chatModels(p:Promise)=run(p){chat.models().toString()}
  @ReactMethod fun chatInfer(request:String,requestId:String,p:Promise)=run(p){chat.infer(JSONObject(request),{phase->emit("NexusChatProgress",JSONObject().put("requestId",requestId).put("phase",phase).toString())}){delta->emit("NexusChatDelta",JSONObject().put("requestId",requestId).put("delta",delta).toString())}.toString()}
  @ReactMethod fun chatCancel(){chat.cancel()}
- override fun invalidate(){chat.cancel();tts?.stop();tts?.shutdown();ctx.removeActivityEventListener(this);executor.shutdownNow();super.invalidate()}
+ override fun invalidate(){NexusRecorderService.listener=null;player?.release();player=null;chat.cancel();tts?.stop();tts?.shutdown();ctx.removeActivityEventListener(this);executor.shutdownNow();super.invalidate()}
 }

@@ -116,6 +116,10 @@ export const dataSchemas = {
       expiresAt: iso.nullable().optional(),
       capture: z.object({ sessionId: uuid, sequence: z.number().int().nonnegative(),
         durationMs: z.number().int().positive().max(60000), discontinuity: z.boolean() }).strict().optional(),
+      // Phone/watch recording provenance (server-built transcripts and conversation overviews).
+      audio: z.object({ conversationId: uuid, part: z.number().int().min(0).max(100000), startedAt: iso, endedAt: iso,
+        chunkIds: z.array(uuid).max(500).default([]), sources: z.array(z.enum(["phone", "watch"])).max(2).default([]),
+        languages: z.array(z.string().max(10)).max(10).default([]), ownerLabelled: z.boolean().default(false) }).strict().optional(),
     })
     .strict(),
   task: z

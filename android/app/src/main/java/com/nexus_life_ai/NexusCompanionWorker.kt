@@ -18,8 +18,7 @@ class NexusCompanionWorker(context:Context,params:WorkerParameters):Worker(conte
   val store=NexusStore(applicationContext)
   if(store.secureGet("nexus_session")==null)return Result.success()
   val prefs=store.cacheGet("/settings")?.let{runCatching{JSONObject(it).optJSONObject("preferences")}.getOrNull()}
-  val interactiveGlasses=inputData.getBoolean("interactiveGlasses",false)&&NexusGlassesService.until>System.currentTimeMillis()
-  if(!interactiveGlasses&&prefs?.optBoolean("backgroundCompanion",true)==false)return Result.success()
+  if(prefs?.optBoolean("backgroundCompanion",true)==false)return Result.success()
   val main=Handler(Looper.getMainLooper());val ready=CountDownLatch(1);val done=CountDownLatch(1)
   val started=AtomicReference<TaskInterface<Void>>()
   val host=(applicationContext as MainApplication).reactHost
@@ -38,7 +37,7 @@ class NexusCompanionWorker(context:Context,params:WorkerParameters):Worker(conte
    main.post{
     taskContext=HeadlessJsTaskContext.getInstance(context)
     taskContext!!.addTaskEventListener(listener)
-    val payload=Arguments.createMap().apply{putBoolean("interactiveGlasses",interactiveGlasses)}
+    val payload=Arguments.createMap()
     taskId=taskContext!!.startTask(HeadlessJsTaskConfig("NexusCompanionTask",payload,450000L,true))
    }
    if(done.await(460,TimeUnit.SECONDS))Result.success()else Result.retry()

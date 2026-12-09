@@ -1,0 +1,56 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+/**
+ * Nexus for Galaxy Watch: a second microphone for the phone recorder. Same applicationId and signing
+ * key as the phone app, which the Wear OS Data Layer requires to pair the two.
+ */
+android {
+    namespace "com.nexus_life_ai.wear"
+    compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+
+    defaultConfig {
+        applicationId "com.nexus_life_ai"
+        minSdkVersion 30
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 10
+        versionName "1.9.0"
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets {
+        main.java.srcDirs += '../shared-audio/src/main/java'
+    }
+    signingConfigs {
+        if (System.getenv('NEXUS_SIGNING_STORE')) {
+            release {
+                storeFile file(System.getenv('NEXUS_SIGNING_STORE'))
+                storePassword System.getenv('NEXUS_SIGNING_PASSWORD')
+                keyAlias System.getenv('NEXUS_SIGNING_ALIAS')
+                keyPassword System.getenv('NEXUS_SIGNING_PASSWORD')
+            }
+        }
+        debug {
+            storeFile file('../app/debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release {
+            // Must use the same key as the phone APK, or the watch and phone cannot talk.
+            if (System.getenv('NEXUS_SIGNING_STORE')) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies {
+    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("androidx.core:core-ktx:1.16.0")
+}

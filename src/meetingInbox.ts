@@ -14,7 +14,7 @@ export function processMeetingInbox(): Promise<number> {
         text: shared.text,
         title: shared.title,
         filename: shared.filename,
-        provider: 'memomind',
+        provider: 'import',
       });
       if (!result.record?.id)
         throw new Error('The shared result is still waiting to be saved.');

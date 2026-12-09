@@ -291,8 +291,8 @@ export function ReminderEditor({
       />
       <Body muted style={{ marginBottom: 17 }}>
         {t(
-          'Your daily limit and quiet hours apply. MemoMind forwarding is controlled in the official app.',
-          'يُطبق الحد اليومي وساعات الهدوء. يتم إعداد العرض على النظارة من التطبيق الرسمي.',
+          'Your daily limit and quiet hours apply. Which apps reach your watch is set in the Galaxy Wearable app.',
+          'يُطبق الحد اليومي وساعات الهدوء. تحدد التطبيقات التي تصل إلى ساعتك من تطبيق Galaxy Wearable.',
         )}
       </Body>
       <Button

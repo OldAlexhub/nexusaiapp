@@ -17,8 +17,8 @@ export function MeetingAudio({ id }: { id: string }) {
       <Title>{t('Original audio', 'الصوت الأصلي')}</Title>
       <Body muted>
         {t(
-          'Keep an exported MemoMind recording with this meeting, if available. Nexus stores it without recording or transcribing again.',
-          'احفظ تسجيل MemoMind المُصدّر مع الاجتماع إن توفر. يحفظه Nexus دون تسجيل أو تفريغ جديد.',
+          'Keep an audio file of this meeting, if you have one. Nexus stores it with the meeting.',
+          'احفظ ملفًا صوتيًا لهذا الاجتماع إن توفر. يحفظه Nexus مع الاجتماع.',
         )}
       </Body>
       {q.data?.items.map((r: any) => (

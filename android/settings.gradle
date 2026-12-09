@@ -3,4 +3,6 @@ plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'nexus_life_ai'
 include ':app'
+// Galaxy Watch companion (second microphone); same package and signing key as :app.
+include ':wear'
 includeBuild('../node_modules/@react-native/gradle-plugin')

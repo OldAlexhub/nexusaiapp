@@ -32,7 +32,8 @@ import {
   Home,
   Bookmark,
   Settings,
-  Glasses,
+  Mic,
+  MicOff,
   ArrowUpRight,
 } from 'lucide-react-native';
 import { DateTime } from 'luxon';
@@ -66,10 +67,12 @@ import { ReportsScreen } from './Reports';
 import { LearningScreen, ReviewScreen } from './Learning';
 import { ReadyForYou } from './ReadyForYou';
 import { QuranScreen } from './Quran';
-import { GlassesScreen } from './Glasses';
+import { RecorderScreen } from './RecorderScreen';
 import { MomentsScreen } from './Moments';
 import { resumeCompanion, sendCompanion, useCompanion } from './companion';
-import { ensureGlassesSession } from './glassesAutomation';
+import { ensureRecorder, refreshRecorder, useRecorder, duration } from './recorder';
+import { refreshAutopilot } from './autopilot';
+import { AutopilotScreen } from './AutopilotScreen';
 import {
   queueMeeting,
   pendingMeetings,
@@ -103,11 +106,11 @@ function PersonalConnection() {
   return (
     <Page>
       <View style={{ paddingTop: 52, marginBottom: 24 }}>
-        <Glasses size={40} color={c.primary} />
+        <Mic size={40} color={c.primary} />
       </View>
       <Heading
         title={'Your life.\nA little lighter.'}
-        subtitle="Your personal companion for MemoMind One."
+        subtitle="Your always-on companion for your phone and watch."
       />
       <Card>
         <Title>{busy ? 'Opening your space…' : 'Your Nexus space'}</Title>
@@ -203,6 +206,7 @@ function TodayScreen({ navigation: nav }: any) {
         title={t('Room for what matters.', 'مساحة لما يهمك.')}
         subtitle={t('A calm view of your day.', 'نظرة هادئة على يومك.')}
       />
+      <RecorderCard onOpen={() => nav.navigate('Recorder')} />
       <Pressable
         accessibilityRole="button"
         onPress={() => nav.navigate('Prayer')}
@@ -354,6 +358,47 @@ function TodayScreen({ navigation: nav }: any) {
     </Page>
   );
 }
+/** Compact always-on recorder status; opens the Recorder. */
+export function RecorderCard({ onOpen }: { onOpen: () => void }) {
+  const c = useColors(),
+    t = useT(),
+    status = useRecorder(s => s.status);
+  useEffect(() => {
+    void refreshRecorder().catch(() => {});
+    const timer = setInterval(() => void refreshRecorder().catch(() => {}), 15000);
+    return () => clearInterval(timer);
+  }, []);
+  const config = status?.config;
+  const paused = (config?.pausedUntil ?? 0) > Date.now();
+  const on = !!config?.enabled && !!status?.running && !paused;
+  const title = !config?.enabled
+    ? t('Recorder is off', 'المسجل متوقف')
+    : paused
+      ? t('Recorder paused', 'المسجل متوقف مؤقتًا')
+      : status?.running
+        ? t('Listening', 'يستمع')
+        : t('Tap to resume recording', 'المس لاستئناف التسجيل');
+  return (
+    <Pressable accessibilityRole="button" onPress={onOpen}>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          {on ? <Mic size={22} color={c.primary} /> : <MicOff size={22} color={c.muted} />}
+          <View style={{ flex: 1 }}>
+            <Title>{title}</Title>
+            {status?.queue ? (
+              <Body muted style={{ fontSize: 12 }}>
+                {duration(status.queue.todayMs)} {t('today', 'اليوم')} · {duration(status.queue.todaySpeechMs)}{' '}
+                {t('speech', 'كلام')}
+                {status.watch?.recording ? ` · ${t('watch listening', 'الساعة تستمع')}` : ''}
+              </Body>
+            ) : null}
+          </View>
+          <ArrowUpRight size={18} color={c.primary} />
+        </View>
+      </Card>
+    </Pressable>
+  );
+}
 function TabScreens() {
   const insets = useSafeAreaInsets(),
     { fontScale } = useWindowDimensions(),
@@ -474,9 +519,10 @@ function Root() {
       }
     }
     const resume = async () => {
-      void ensureGlassesSession().catch(() => {});
+      void ensureRecorder().catch(() => {});
       await synchronize().catch(() => {});
       await refreshGeography().catch(() => {});
+      await refreshAutopilot().catch(() => {});
       if (!disposed) cache.invalidateQueries();
       const raw = await Native.consumeShare().catch(() => null);
       if (raw) await accept(raw);
@@ -492,7 +538,6 @@ function Root() {
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void ensureGlassesSession().catch(() => {});
         void processMeetingInbox()
           .catch(() => {})
           .then(() => resumeCompanion());
@@ -576,7 +621,7 @@ function Root() {
           <Stack.Screen
             name="MeetingImport"
             component={MeetingImportScreen}
-            options={{ title: 'MemoMind → Nexus' }}
+            options={{ title: 'Import a transcript' }}
           />
           <Stack.Screen name="Prayer" component={PrayerScreen} />
           <Stack.Screen
@@ -585,7 +630,8 @@ function Root() {
             options={{ title: 'Duaa & dhikr' }}
           />
           <Stack.Screen name="Settings" component={SettingsScreen} />
-          <Stack.Screen name="Glasses" component={GlassesScreen} />
+          <Stack.Screen name="Recorder" component={RecorderScreen} />
+          <Stack.Screen name="Autopilot" component={AutopilotScreen} />
           <Stack.Screen name="Moments" component={MomentsScreen} />
           <Stack.Screen
             name="Sync"

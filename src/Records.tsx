@@ -508,13 +508,13 @@ export function ImportSheet({
   return (
     <Sheet
       visible
-      title={t('Import from MemoMind', 'استيراد من MemoMind')}
+      title={t('Import a transcript', 'استيراد نص')}
       onClose={onClose}
     >
       <Body muted style={{ marginBottom: 20 }}>
         {t(
-          'Export or share a transcript from MemoMind. Nexus adds decisions and follow-through.',
-          'صدّر النص أو شاركه من MemoMind. يضيف Nexus متابعة القرارات والالتزامات.',
+          'Share or choose a transcript from any app. Nexus adds decisions and follow-through.',
+          'شارك نصًا أو اختره من أي تطبيق. يضيف Nexus متابعة القرارات والالتزامات.',
         )}
       </Body>
       <ErrorBox error={mutation.error} />
@@ -634,7 +634,7 @@ export function ModuleScreen({
       </View>
       {module === 'meetings' && (
         <Button
-          title={t('Import from MemoMind', 'استيراد من MemoMind')}
+          title={t('Import a transcript', 'استيراد نص')}
           secondary
           onPress={() => setImporting(true)}
           icon={<Upload size={17} color={c.primary} />}

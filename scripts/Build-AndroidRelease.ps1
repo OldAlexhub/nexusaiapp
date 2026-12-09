@@ -28,8 +28,6 @@ try {
     & (Join-Path $env:JAVA_HOME 'bin\keytool.exe') -genkeypair -keystore $keyPath -storetype PKCS12 -storepass:env NEXUS_SIGNING_PASSWORD -keypass:env NEXUS_SIGNING_PASSWORD -alias $credentials.alias -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Nexus Life AI' -noprompt
     if ($LASTEXITCODE -ne 0) { throw 'Signing key generation failed.' }
   }
-  & node (Join-Path $appRoot 'scripts\prepare-speech.mjs')
-  if ($LASTEXITCODE -ne 0) { throw 'Speech model preparation failed.' }
   Push-Location (Join-Path $appRoot 'android')
   try {
     # Windows PowerShell treats compiler warnings on stderr as ErrorRecords when redirected.
@@ -37,15 +35,20 @@ try {
     $buildPreference = $ErrorActionPreference
     try {
       $ErrorActionPreference = 'Continue'
-      & .\gradlew.bat :app:assembleRelease "-PreactNativeArchitectures=$Architectures" --console=plain -q
+      # Phone app and Galaxy Watch app, signed with the same key (the Wear OS Data Layer requires it).
+      & .\gradlew.bat :app:assembleRelease :wear:assembleRelease "-PreactNativeArchitectures=$Architectures" --console=plain -q
       $buildExitCode = $LASTEXITCODE
     } finally { $ErrorActionPreference = $buildPreference }
     if ($buildExitCode -ne 0) { throw "Release build failed ($buildExitCode)." }
   } finally { Pop-Location }
-  $output = Join-Path $appRoot 'artifacts\Nexus-Life-AI-1.7.apk'
+  $versionName = ([regex]::Match((Get-Content -LiteralPath (Join-Path $appRoot 'android\app\build.gradle') -Raw), 'versionName\s+"([^"]+)"')).Groups[1].Value -replace '\.0$', ''
+  $output = Join-Path $appRoot "artifacts\Nexus-Life-AI-$versionName.apk"
+  $watchOutput = Join-Path $appRoot "artifacts\Nexus-Life-AI-Watch-$versionName.apk"
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
-  Write-Output "Signed personal release: $output"
+  Copy-Item -LiteralPath (Join-Path $appRoot 'android\wear\build\outputs\apk\release\wear-release.apk') -Destination $watchOutput
+  Write-Output "Signed personal release (phone): $output"
+  Write-Output "Signed personal release (Galaxy Watch): $watchOutput"
   Write-Output 'Back up .local/signing privately. The same key is required for future updates.'
 } finally {
   Remove-Item Env:NEXUS_SIGNING_STORE,Env:NEXUS_SIGNING_PASSWORD,Env:NEXUS_SIGNING_ALIAS -ErrorAction SilentlyContinue

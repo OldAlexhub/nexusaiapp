@@ -196,15 +196,19 @@ export function SettingsScreen({ navigation }: any) {
         <Button title={t('Refresh connection', 'تحديث الاتصال')} secondary onPress={() => provider.refetch()} />
       </Card>
       <Card>
-        <Title>{t('MemoMind & reminders', 'MemoMind والتذكيرات')}</Title>
+        <Title>{t('Recorder, watch & reminders', 'المسجل والساعة والتذكيرات')}</Title>
         <Button
-          title={t('Glasses companion', 'رفيق النظارة')}
-          onPress={() => navigation.navigate('Glasses')}
+          title={t('Recorder — phone and watch microphones', 'المسجل — ميكروفون الهاتف والساعة')}
+          onPress={() => navigation.navigate('Recorder')}
+        />
+        <Button
+          title={t('Autopilot — hands-free phone and watch alerts', 'الطيار الآلي — تنبيهات الهاتف والساعة دون لمس')}
+          onPress={() => navigation.navigate('Autopilot')}
         />
         <Body muted>
           {t(
-            'Pair and manage your glasses in the official MemoMind app. Enable Nexus notification forwarding there.',
-            'اربط النظارة وأدرها من تطبيق MemoMind الرسمي، وفعّل عرض إشعارات Nexus من هناك.',
+            'Your Galaxy Watch shows Nexus notifications through the Galaxy Wearable app, and adds its microphone once Nexus is installed on the watch.',
+            'تعرض ساعة Galaxy إشعارات Nexus عبر تطبيق Galaxy Wearable، وتضيف ميكروفونها بعد تثبيت Nexus على الساعة.',
           )}
         </Body>
         <View style={{ marginVertical: 15, gap: 8 }}>
@@ -268,13 +272,15 @@ export function SettingsScreen({ navigation }: any) {
           secondary
           onPress={async () => {
             try {
+              // Recordings belong to this account: finish and upload them before the token is revoked.
+              await Native.recorderStop();
+              await Native.recorderUploadNow();
               await Native.ensureSynced();
               try {
                 await request('/auth/logout', {});
               } catch (e: any) {
                 if (e.status !== 401) throw e;
               }
-              await Native.captureService(false);
               await Native.signOut();
               state.set({ session: null });
               cache.clear();
@@ -390,8 +396,8 @@ export function SettingsScreen({ navigation }: any) {
           ))}
           <Body muted>
             {t(
-              'Android schedules background checks when network and battery allow. Start or stop optional Day Capture from Glasses.',
-              'يجدول أندرويد العمل عند توفر الشبكة والبطارية. ابدأ أو أوقف تسجيل اليوم الاختياري من شاشة النظارة.',
+              'Android schedules background checks when network and battery allow. The always-on Recorder runs separately; manage it from Recorder.',
+              'يجدول أندرويد العمل عند توفر الشبكة والبطارية. يعمل المسجل الدائم بشكل مستقل؛ أدره من شاشة المسجل.',
             )}
           </Body>
           <Body muted style={{ marginBottom: 18 }}>

@@ -12,8 +12,8 @@ export function MomentsScreen({ navigation }: any) {
     <Input label={t('Date · YYYY-MM-DD (blank for today)', 'التاريخ · YYYY-MM-DD (فارغ لليوم)')} value={date} onChangeText={setDate} />
     <ErrorBox error={day.error} />
     <Card><Title>{day.data?.date || t('Today', 'اليوم')}</Title>
-      <Body>{Math.round((day.data?.totals?.durationMs ?? 0) / 60000)} {t('minutes captured', 'دقيقة مسجلة')} · {day.data?.totals?.gaps ?? 0} {t('audio gaps', 'انقطاع صوتي')}</Body>
-      <Button title={t('Day Capture settings', 'إعدادات تسجيل اليوم')} onPress={() => navigation.navigate('Glasses')} />
+      <Body>{Math.round(((day.data?.audio?.recordedMs ?? 0) + (day.data?.totals?.durationMs ?? 0)) / 60000)} {t('minutes recorded', 'دقيقة مسجلة')} · {Math.round((day.data?.audio?.speechMs ?? 0) / 60000)} {t('min of speech', 'دقيقة كلام')} · {day.data?.audio?.conversations ?? 0} {t('conversations', 'محادثات')}</Body>
+      <Button title={t('Recorder', 'المسجل')} onPress={() => navigation.navigate('Recorder')} />
       <Button title={t('Prepare / update my journal', 'إعداد أو تحديث يومياتي')} secondary onPress={async () => {
         try { await request('/moments/journal', { date: day.data?.date }); setNotice(t('Journal queued in your companion.', 'تمت إضافة اليوميات إلى مهام المساعد.')); } catch (e: any) { setNotice(e.message); }
       }} /><Body muted>{notice}</Body>
@@ -31,7 +31,7 @@ export function MomentsScreen({ navigation }: any) {
       <Button secondary title={t('Open source transcript', 'فتح النص الأصلي')} onPress={() => navigation.navigate('SavedDetail', { id: r.id })} />
       <Button secondary title={t('Ask about this moment', 'اسأل عن هذه اللحظة')} onPress={async () => { await sendCompanion('Help me understand this conversation and its follow-ups.', r.id); navigation.navigate('Companion'); }} />
     </Card>)}
-    {!day.data?.sources?.length && <Body muted>{t('Start Day Capture in MemoMind to build your journal. Shared meeting transcripts are also available in Saved.', 'ابدأ تسجيل اليوم في MemoMind لبناء يومياتك. نصوص الاجتماعات المشتركة متاحة في المحفوظات.')}</Body>}
+    {!day.data?.sources?.length && <Body muted>{t('Turn on the Recorder to build your journal from the day’s conversations. Imported meeting transcripts are also available in Saved.', 'شغّل المسجل لبناء يومياتك من محادثات اليوم. نصوص الاجتماعات المستوردة متاحة أيضًا في المحفوظات.')}</Body>}
     {day.data?.truncated && <Body muted>{t('Showing the latest captures. Search Saved to find older details.', 'نعرض أحدث التسجيلات. ابحث في المحفوظات عن التفاصيل الأقدم.')}</Body>}
   </Page>;
 }

@@ -8,7 +8,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Settings, Search, Glasses } from 'lucide-react-native';
+import { ChevronRight, Settings, Search } from 'lucide-react-native';
 import { DateTime } from 'luxon';
 import { read, request } from './services';
 import { Native, cached, saveCache } from './native';
@@ -30,7 +30,6 @@ import { Reading } from './Reading';
 import { RecordActions } from './RecordActions';
 import { LessonPractice, LessonVisual } from './Learning';
 import { MeetingAudio } from './MeetingAudio';
-import { GlassesButton } from './Glasses';
 import { queueMeeting, pendingMeetings, removeMeeting } from './meetingInbox';
 
 export function SavedScreen({ navigation }: any) {
@@ -237,8 +236,8 @@ export function SavedScreen({ navigation }: any) {
         )}
       <Button
         title={t(
-          'Bring a MemoMind meeting result',
-          'أضف نتيجة اجتماع من MemoMind',
+          'Import a meeting transcript',
+          'استيراد نص اجتماع',
         )}
         secondary
         onPress={async () => {
@@ -249,7 +248,7 @@ export function SavedScreen({ navigation }: any) {
               navigation.navigate('MeetingImport', { shared: data });
             }
           } catch (e: any) {
-            Alert.alert('MemoMind', e.message);
+            Alert.alert('Import', e.message);
           }
         }}
       />
@@ -323,10 +322,10 @@ export function SavedDetailScreen({ route, navigation }: any) {
       {r.kind === 'meeting' && (
         <Card>
           <Body muted>
-            {r.data.sourceProvider === 'memomind'
+            {r.data.sourceProvider === 'memomind' || r.data.sourceProvider === 'import'
               ? t(
-                  'Captured and processed in MemoMind. Nexus keeps the shared result and helps with what comes next.',
-                  'سُجل وعولج في MemoMind. يحتفظ Nexus بالنتيجة المشتركة ويساعدك في الخطوات التالية.',
+                  'Imported meeting result. Nexus keeps it and helps with what comes next.',
+                  'نتيجة اجتماع مستوردة. يحتفظ Nexus بها ويساعدك في الخطوات التالية.',
                 )
               : t('Saved meeting material', 'مادة اجتماع محفوظة')}
           </Body>
@@ -387,15 +386,15 @@ export function SavedDetailScreen({ route, navigation }: any) {
           </Card>
           <Body muted>
             {t(
-              'Ready for the official MemoMind teleprompter. Copy the script into MemoMind, or share it if your installed version accepts text.',
-              'جاهز لتلقين MemoMind الرسمي. انسخ النص إلى MemoMind أو شاركه إذا كانت نسختك تقبل النصوص.',
+              'Speaking notes for your meeting. Copy them or share them to any app.',
+              'ملاحظات للحديث في اجتماعك. انسخها أو شاركها مع أي تطبيق.',
             )}
           </Body>
           <Button
             title={
               copied
                 ? t('Script copied', 'تم نسخ النص')
-                : t('Copy teleprompter script', 'نسخ نص التلقين')
+                : t('Copy speaking notes', 'نسخ ملاحظات الحديث')
             }
             onPress={() => Native.copyText(script).then(() => setCopied(true))}
           />
@@ -411,7 +410,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
         </>
       ) : r.kind === 'meeting' ? (
         section(
-          t('MemoMind result', 'نتيجة MemoMind'),
+          t('Imported result', 'النتيجة المستوردة'),
           r.data.nativeSummary || r.data.summary || r.content,
         )
       ) : (
@@ -473,7 +472,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
             )}
             onPress={() =>
               ask(
-                'Using this meeting and its follow-ups, prepare my next meeting: objectives, questions, decisions to take and a short spoken script for the MemoMind teleprompter. Save the briefing linked to this meeting.',
+                'Using this meeting and its follow-ups, prepare my next meeting: objectives, questions, decisions to take and short speaking notes I can glance at. Save the briefing linked to this meeting.',
               )
             }
           />
@@ -482,7 +481,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
             secondary
             onPress={() =>
               ask(
-                'Use the existing MemoMind result. Connect its follow-ups to my commitments and projects. Keep the native summary intact. Identify only missing lessons, what went well, improvements and decisions I need to make; explain options. Save uncertain actions as proposed, with source excerpts.',
+                'Use the existing imported result. Connect its follow-ups to my commitments and projects. Keep the native summary intact. Identify only missing lessons, what went well, improvements and decisions I need to make; explain options. Save uncertain actions as proposed, with source excerpts.',
               )
             }
           />
@@ -496,7 +495,6 @@ export function SavedDetailScreen({ route, navigation }: any) {
       {section(t('Blockers', 'العوائق'), r.data.blockers)}
       {section(t('Architecture', 'البنية'), r.data.architecture)}
       {section(t('Preferences', 'التفضيلات'), r.data.preferences)}
-      {r.classification !== 'restricted' && <GlassesButton recordId={r.id} />}
       <RecordActions record={r} navigation={navigation} ask={ask} />
       {r.kind === 'meeting' && <MeetingAudio id={r.id} />}
       {!!children.data?.items?.length && (
@@ -539,13 +537,13 @@ export function MeetingImportScreen({ route, navigation }: any) {
       const shared = route.params?.shared ?? (await pendingMeetings())[0];
       if (!shared)
         throw new Error(
-          'Share a text result from MemoMind or choose an exported text file.',
+          'Share a text transcript from another app or choose an exported text file.',
         );
       const value = await request('/meetings/native', {
         text: shared.text,
         title: shared.title,
         filename: shared.filename,
-        provider: 'memomind',
+        provider: 'import',
       });
       await removeMeeting(shared.shareId);
       setResult(value);
@@ -563,10 +561,10 @@ export function MeetingImportScreen({ route, navigation }: any) {
   return (
     <Page>
       <Heading
-        title={t('From your glasses, remembered.', 'من نظارتك إلى ذاكرتك.')}
+        title={t('Bring in a transcript.', 'استورد نصًا.')}
         subtitle={t(
-          'MemoMind handles the recording and native AI. Nexus keeps the result and connects your next steps.',
-          'MemoMind يسجل ويعالج بالذكاء الاصطناعي. Nexus يحفظ النتيجة ويربط الخطوات التالية.',
+          'Import a meeting transcript or result from any app. Nexus keeps it and connects your next steps.',
+          'استورد نص اجتماع أو نتيجته من أي تطبيق. يحفظه Nexus ويربط الخطوات التالية.',
         )}
       />
       <ErrorBox error={error} />
@@ -585,8 +583,8 @@ export function MeetingImportScreen({ route, navigation }: any) {
                   'محفوظ بالفعل. لم يُنشأ اجتماع مكرر.',
                 )
               : t(
-                  'Saved with the original MemoMind material.',
-                  'تم الحفظ مع مادة MemoMind الأصلية.',
+                  'Saved with the original material.',
+                  'تم الحفظ مع المادة الأصلية.',
                 )}
           </Body>
           <Button

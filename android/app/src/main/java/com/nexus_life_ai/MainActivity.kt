@@ -13,6 +13,12 @@ class MainActivity : ReactActivity() {
     super.onCreate(savedInstanceState)
   }
 
+  /** A visible activity may use the microphone: resume the always-on recorder if it should be running. */
+  override fun onResume() {
+    super.onResume()
+    runCatching { NexusRecorderService.ensure(this, true) }
+  }
+
   /**
    * Returns the name of the main component registered from JavaScript. This is used to schedule
    * rendering of the component.
