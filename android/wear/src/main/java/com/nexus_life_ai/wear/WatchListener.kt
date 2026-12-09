@@ -37,6 +37,8 @@ class WatchListener : WearableListenerService() {
 /** Android blocks starting the microphone after a reboot; one notification tap restarts listening. */
 class WatchBootReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
+    // After an update the phone learns the new version straight away.
+    runCatching { WatchRecorderService.publishStatus(context) }
     if (WatchRecorderService.armed(context)) WatchRecorderService.notifyResume(context)
   }
 }

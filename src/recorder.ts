@@ -125,6 +125,53 @@ export async function stopPlaying() {
   await Native.stopPlayback();
 }
 
+export type WatchInstallInfo = {
+  /** The watch app inside this phone APK; null in a build that does not carry it. */
+  bundled: { versionCode: number; versionName: string } | null;
+  /** What the watch last reported (watch app 1.9.3 and later). */
+  watch: { versionCode: number; versionName: string } | null;
+  paired: boolean;
+  installedAt: number;
+  installedVersion: string | null;
+  busy: boolean;
+};
+export type WatchInstallStep = {
+  phase: 'searching' | 'pairing' | 'paired' | 'connecting' | 'checking' | 'installing' | 'finishing' | 'done';
+  percent?: number;
+};
+export type WatchInstallResult = {
+  installed: boolean;
+  versionName: string;
+  previousVersionCode: number | null;
+  wirelessDebuggingOff: boolean;
+  needsWatchSetup: boolean;
+};
+
+export async function watchInstallInfo(): Promise<WatchInstallInfo | null> {
+  if (!Native?.watchInstallInfo) return null;
+  return JSON.parse(await Native.watchInstallInfo());
+}
+
+/** Installs the watch app this phone carries over the watch's Wireless debugging; pairs first when a code is given. */
+export async function installOnWatch(
+  code: string,
+  address: string,
+  onStep: (step: WatchInstallStep) => void,
+): Promise<WatchInstallResult> {
+  const sub = nativeEvents?.addListener('NexusWatchInstall', (raw: any) => {
+    try {
+      onStep(JSON.parse(raw));
+    } catch {
+      // A malformed progress event only skips one progress update.
+    }
+  });
+  try {
+    return JSON.parse(await Native.watchInstall(code, address));
+  } finally {
+    sub?.remove();
+  }
+}
+
 /** Live level, draft text and state changes from the native recorder while the app is open. */
 export function subscribeRecorder() {
   const live = nativeEvents?.addListener('NexusRecorderLive', (raw: any) => {

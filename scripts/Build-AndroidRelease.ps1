@@ -43,7 +43,8 @@ try {
   } finally { Pop-Location }
   $versionName = ([regex]::Match((Get-Content -LiteralPath (Join-Path $appRoot 'android\app\build.gradle') -Raw), 'versionName\s+"([^"]+)"')).Groups[1].Value -replace '\.0$', ''
   $output = Join-Path $appRoot "artifacts\Nexus-Life-AI-$versionName.apk"
-  $watchOutput = Join-Path $appRoot "artifacts\Nexus-Life-AI-Watch-$versionName.apk"
+  $watchVersion = ([regex]::Match((Get-Content -LiteralPath (Join-Path $appRoot 'android\wear\build.gradle') -Raw), 'versionName\s+"([^"]+)"')).Groups[1].Value -replace '\.0$', ''
+  $watchOutput = Join-Path $appRoot "artifacts\Nexus-Life-AI-Watch-$watchVersion.apk"
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $output) | Out-Null
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\app\build\outputs\apk\release\app-release.apk') -Destination $output
   Copy-Item -LiteralPath (Join-Path $appRoot 'android\wear\build\outputs\apk\release\wear-release.apk') -Destination $watchOutput

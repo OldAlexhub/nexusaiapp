@@ -24,6 +24,7 @@ import android.os.Process
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
@@ -123,6 +124,8 @@ class WatchRecorderService : Service() {
       val s = instance
       val pending = clips(context).listFiles()?.count { it.name.endsWith(".m4a") } ?: 0
       val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+      // The phone compares this with the watch app it carries and offers an update.
+      val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
       val status = JSONObject()
         .put("armed", p.getBoolean("armed", false)).put("running", s != null).put("recording", s?.recording == true)
         .put("reason", blocker(context) ?: JSONObject.NULL).put("pendingClips", pending).put("pendingBytes", pendingBytes(context))
@@ -131,6 +134,8 @@ class WatchRecorderService : Service() {
         .put("charging", (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
         .put("sessionId", s?.sessionId ?: JSONObject.NULL)
         .put("endedSessions", JSONArray(p.getString("endedSessions", "[]")))
+        .put("appVersionCode", app?.let { PackageInfoCompat.getLongVersionCode(it) } ?: JSONObject.NULL)
+        .put("appVersionName", app?.versionName ?: JSONObject.NULL)
         .put("at", System.currentTimeMillis())
       val request = PutDataMapRequest.create(STATUS).apply { dataMap.putString("status", status.toString()) }.asPutDataRequest()
       Wearable.getDataClient(context).putDataItem(request)
@@ -159,6 +164,13 @@ class WatchRecorderService : Service() {
   private val encoder = Executors.newSingleThreadExecutor()
   @Volatile private var stopping = false
   @Volatile var recording = false
+    private set
+  /** Live microphone level for the watch screen (dBFS), its learned noise floor, and whether speech is heard. */
+  @Volatile var levelDb = -90.0
+    private set
+  @Volatile var noiseDb = -55.0
+    private set
+  @Volatile var speaking = false
     private set
   var sessionId = ""
     private set
@@ -295,6 +307,7 @@ class WatchRecorderService : Service() {
             } else { anchorWall = System.currentTimeMillis(); anchorPos = position }
           }
           val speech = vad.process(frame, n)
+          levelDb = vad.levelDb; noiseDb = vad.noiseDb; speaking = speech
           val spans = segmenter.push(frame, n, speech, vad.silenced)
           position = segmenter.position
           for (span in spans) if (span is ChunkSegmenter.Speech) save(span)

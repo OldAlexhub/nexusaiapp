@@ -16,7 +16,11 @@ import {
   stopPlaying,
   duration,
   bytes,
+  watchInstallInfo,
+  installOnWatch,
   type RecorderStatus,
+  type WatchInstallStep,
+  type WatchInstallResult,
 } from './recorder';
 import {
   Page,
@@ -398,10 +402,11 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
         </>
       ) : (
         <Body muted>
-          {t('Install Nexus on your watch and tap “Start watch mic” once. It then follows this recorder.',
-            'ثبّت Nexus على ساعتك واضغط «Start watch mic» مرة واحدة، ثم تتبع هذا المسجل.')}
+          {t('Install Nexus on your watch from here. Its microphone then follows this recorder over Bluetooth.',
+            'ثبّت Nexus على ساعتك من هنا، ثم يتبع ميكروفونها هذا المسجل عبر البلوتوث.')}
         </Body>
       )}
+      <WatchInstall hasWatchApp={!!w} />
       <Select
         label={t('Watch microphone', 'ميكروفون الساعة')}
         value={status?.config.watchMode ?? 'follow'}
@@ -413,6 +418,155 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
         onChange={onMode}
       />
     </Card>
+  );
+}
+
+/**
+ * The watch app travels inside this phone APK. The phone pairs with the watch's Wireless debugging
+ * (6-digit code, first time only) and installs it; no computer is needed.
+ */
+function WatchInstall({ hasWatchApp }: { hasWatchApp: boolean }) {
+  const t = useT(), c = useColors();
+  const qc = useQueryClient();
+  const info = useQuery({ queryKey: ['watch-install'], queryFn: watchInstallInfo, refetchInterval: 60_000 });
+  const [open, setOpen] = useState(false);
+  const [pairAgain, setPairAgain] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [code, setCode] = useState('');
+  const [address, setAddress] = useState('');
+  const [step, setStep] = useState<WatchInstallStep | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<WatchInstallResult | null>(null);
+  const i = info.data;
+  if (!i?.bundled) return null;
+  const bundled = i.bundled;
+  const current = i.watch && i.watch.versionCode >= bundled.versionCode;
+  const needsCode = !i.paired || pairAgain;
+  const label = !hasWatchApp && !i.installedAt ? t('Install on watch', 'التثبيت على الساعة') : t('Update watch', 'تحديث الساعة');
+
+  const phase = (s: WatchInstallStep) =>
+    ({
+      searching: t('Looking for the watch’s pairing screen…', 'البحث عن شاشة الإقران في الساعة…'),
+      pairing: t('Pairing with the watch…', 'الإقران مع الساعة…'),
+      paired: t('Paired with the watch', 'تم الإقران مع الساعة'),
+      connecting: t('Connecting to the watch…', 'الاتصال بالساعة…'),
+      checking: t('Checking the watch…', 'فحص الساعة…'),
+      installing: `${t('Installing on the watch', 'التثبيت على الساعة')} ${s.percent ?? 0}%`,
+      finishing: t('Allowing the microphone and opening Nexus on the watch…', 'السماح بالميكروفون وفتح Nexus على الساعة…'),
+      done: t('Done', 'تم'),
+    })[s.phase];
+
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    setResult(null);
+    setStep(null);
+    try {
+      const r = await installOnWatch(needsCode ? code : '', manual ? address : '', s => {
+        setStep(s);
+        if (s.phase === 'paired') {
+          // Pairing survives a later connection/install failure. A retry uses the connection port,
+          // not the expired pairing code and port.
+          setCode('');
+          setAddress('');
+          setPairAgain(false);
+          void qc.invalidateQueries({ queryKey: ['watch-install'] });
+        }
+      });
+      setResult(r);
+      setCode('');
+      setPairAgain(false);
+      setManual(false);
+      setOpen(false);
+      void refreshRecorder().catch(() => {});
+    } catch (e: any) {
+      setError(e?.message ?? String(e));
+    } finally {
+      await qc.invalidateQueries({ queryKey: ['watch-install'] });
+      setBusy(false);
+      setStep(null);
+    }
+  };
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Body muted>
+        {t('This phone carries watch app', 'يحمل هذا الهاتف تطبيق الساعة')} {bundled.versionName}
+        {i.watch ? ` · ${t('watch has', 'على الساعة')} ${i.watch.versionName}` : ''}
+      </Body>
+      {result ? (
+        <Body>
+          {result.installed
+            ? `${t('Nexus', 'Nexus')} ${result.versionName} ${t('is on the watch.', 'مثبت على الساعة.')} `
+            : t('The watch already has this version or a newer one. ', 'الساعة لديها هذا الإصدار أو إصدار أحدث بالفعل. ')}
+          {result.needsWatchSetup
+            ? t('Open Nexus on the watch, tap Start watch mic and allow the microphone. ', 'افتح Nexus على الساعة واضغط بدء ميكروفون الساعة واسمح بالميكروفون. ')
+            : ''}
+          {result.wirelessDebuggingOff
+            ? t('Wireless debugging was switched off again; you can turn the watch’s Wi-Fi off.',
+                'تم إيقاف تصحيح الأخطاء اللاسلكي؛ يمكنك إيقاف Wi-Fi في الساعة.')
+            : t('Check that Wireless debugging is off on the watch; you can then turn its Wi-Fi off.',
+                'تأكد من إيقاف تصحيح الأخطاء اللاسلكي على الساعة؛ يمكنك بعدها إيقاف Wi-Fi.')}
+        </Body>
+      ) : null}
+      {!open ? (
+        <Button title={current ? t('Set up watch again', 'إعداد الساعة من جديد') : label} secondary disabled={i.busy}
+          icon={<Watch size={16} color={c.primary} />} onPress={() => setOpen(true)} />
+      ) : (
+        <View style={{ gap: 8 }}>
+          {needsCode ? (
+            <>
+              <Body>
+                {t('1. On the watch: Settings → Developer options → turn on ADB debugging and Wireless debugging, then tap “Pair new device”.',
+                  '١. في الساعة: الإعدادات ← خيارات المطور ← شغّل تصحيح ADB والتصحيح اللاسلكي، ثم اضغط «إقران جهاز جديد».')}
+              </Body>
+              <Body muted>
+                {t('No Developer options? Settings → About watch → Software information → tap Software version until developer mode turns on.',
+                  'لا توجد خيارات المطور؟ الإعدادات ← حول الساعة ← معلومات البرنامج ← اضغط إصدار البرنامج حتى يتم تشغيل وضع المطور.')}
+              </Body>
+              <Body>{t('2. Type the 6-digit code the watch shows:', '٢. اكتب الرمز المكوّن من ٦ أرقام الظاهر في الساعة:')}</Body>
+              <Input label={t('Pairing code', 'رمز الإقران')} value={code} onChangeText={v => setCode(v.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad" placeholder="123456" />
+            </>
+          ) : (
+            <Body>
+              {t('On the watch: Settings → Developer options → Wireless debugging → On. Then tap Update.',
+                'في الساعة: الإعدادات ← خيارات المطور ← التصحيح اللاسلكي ← تشغيل. ثم اضغط تحديث.')}
+            </Body>
+          )}
+          <Body muted>{t('Keep the phone and watch on the same Wi-Fi and Nexus open until setup finishes.', 'أبقِ الهاتف والساعة على نفس شبكة Wi-Fi وتطبيق Nexus مفتوحًا حتى يكتمل الإعداد.')}</Body>
+          {manual ? (
+            <Input label={needsCode ? t('Pairing address on the watch', 'عنوان الإقران في الساعة') : t('IP address & port on the watch', 'عنوان IP والمنفذ في الساعة')}
+              value={address} onChangeText={setAddress} keyboardType="numbers-and-punctuation" placeholder="192.168.1.20:37123"
+              hint={needsCode
+                ? t('Use the address on Pair new device.', 'استخدم العنوان في شاشة إقران جهاز جديد.')
+                : t('Use the IP address & port on Wireless debugging, not Pair new device.', 'استخدم عنوان IP والمنفذ في شاشة التصحيح اللاسلكي، وليس إقران جهاز جديد.')} />
+          ) : null}
+          {busy && step ? <Body>{phase(step)}</Body> : null}
+          {error ? <Body style={{ color: c.danger ?? '#b91c1c' }}>{error}</Body> : null}
+          <Button title={needsCode ? t('Pair & install', 'إقران وتثبيت') : label} busy={busy}
+            disabled={i.busy || (needsCode && code.length !== 6)} onPress={go} />
+          {!busy ? (
+            <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
+              {!manual ? (
+                <Pressable onPress={() => setManual(true)}>
+                  <Text style={{ color: c.primary }}>{t('Can’t find the watch?', 'لا يجد الساعة؟')}</Text>
+                </Pressable>
+              ) : null}
+              {!needsCode ? (
+                <Pressable onPress={() => { setPairAgain(true); setAddress(''); setError(''); }}>
+                  <Text style={{ color: c.primary }}>{t('Pair again', 'إقران من جديد')}</Text>
+                </Pressable>
+              ) : null}
+              <Pressable onPress={() => { setOpen(false); setError(''); }}>
+                <Text style={{ color: c.muted }}>{t('Cancel', 'إلغاء')}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      )}
+    </View>
   );
 }
 

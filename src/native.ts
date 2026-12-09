@@ -10,6 +10,8 @@ export const Native = NativeModules.NexusNative as {
   recorderConfigure(patch: string): Promise<string>;
   recorderRecent(limit: number): Promise<string>;
   recorderUploadNow(): Promise<boolean>;
+  watchInstallInfo(): Promise<string>;
+  watchInstall(code: string, address: string): Promise<string>;
   playRecording(chunkId: string, offsetMs: number): Promise<boolean>;
   stopPlayback(): Promise<boolean>;
   openAppSettings(): void;

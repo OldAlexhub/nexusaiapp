@@ -14,7 +14,7 @@ The MemoMind One glasses are retired. Nexus now records all day with the phone's
 Install:
 
 1. Phone: install `artifacts/Nexus-Life-AI-1.9.1.apk` over 1.8 or 1.9; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
-2. Watch: enable Developer options > ADB debugging and Wireless debugging on the watch, then `adb pair <ip:port>`, `adb connect <ip:port>` and `adb install artifacts/Nexus-Life-AI-Watch-1.9.1.apk`. Open Nexus on the watch, tap **Start watch mic** and allow the microphone.
+2. Watch (two steps; the watch needs Wi-Fi only for these few minutes): on the watch, open Settings > Developer options > Wireless debugging > **Pair new device**. On the PC, run `powershell -File scripts/Install-Watch.ps1` and type the address and code the watch shows. The script pairs, finds the watch and installs the newest watch APK. Then open Nexus on the watch, tap **Start watch mic**, allow the microphone, and turn the watch Wi-Fi back off. Day to day the watch reaches the phone over Bluetooth.
 3. Build: `powershell -File scripts/Build-AndroidRelease.ps1` builds and signs both APKs with `.local/signing`; the same key is required for every update.
 
 Sections below are historical.
