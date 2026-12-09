@@ -9,12 +9,12 @@ The MemoMind One glasses are retired. Nexus now records all day with the phone's
 - **Recorder screen** (Today > Recorder): live level, pause 15 min or 1 h, resume, stop, live draft, today's conversations with playback and summaries, upload queue, server transcriber and archive status, watch status, and settings: privacy category, live draft languages, keep silent audio, Wi-Fi only, local days, quality, microphone source, vocabulary.
 - **Notification**: shows recording or paused state, with Pause and Resume actions. After a reboot or system kill, Android 14+ requires one tap on "Resume recording", or opening the app.
 - **Offline**: recordings queue on the phone and upload when online; sign-out waits until they reach the server.
-- Autopilot alerts are ordinary notifications; Galaxy Wearable mirrors them to the watch.
+- Autopilot alerts are ordinary notifications; Galaxy Wearable mirrors them to the watch. Since 1.9.1, Settings > Autopilot shows the daily notification count and controls each kind: after-prayer remembrance (off, Fajr and Maghrib, or every prayer), 0-8 rotating Quranic adhkar and du'as a day within chosen hours (63 items; none repeats until all have been shown), and 1-3 Quran portions a day that continue through the mushaf.
 
 Install:
 
-1. Phone: install `artifacts/Nexus-Life-AI-1.9.apk` over 1.8; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
-2. Watch: enable Developer options > ADB debugging and Wireless debugging on the watch, then `adb pair <ip:port>`, `adb connect <ip:port>` and `adb install artifacts/Nexus-Life-AI-Watch-1.9.apk`. Open Nexus on the watch, tap **Start watch mic** and allow the microphone.
+1. Phone: install `artifacts/Nexus-Life-AI-1.9.1.apk` over 1.8 or 1.9; data is kept. Open Recorder and tap **Start recording** once, allowing the microphone and notifications. Set battery use to Unrestricted from the "Keep it running" card.
+2. Watch: enable Developer options > ADB debugging and Wireless debugging on the watch, then `adb pair <ip:port>`, `adb connect <ip:port>` and `adb install artifacts/Nexus-Life-AI-Watch-1.9.1.apk`. Open Nexus on the watch, tap **Start watch mic** and allow the microphone.
 3. Build: `powershell -File scripts/Build-AndroidRelease.ps1` builds and signs both APKs with `.local/signing`; the same key is required for every update.
 
 Sections below are historical.

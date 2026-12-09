@@ -5,10 +5,12 @@ import { DateTime } from 'luxon';
 import { Native } from './native';
 import {
   type Autopilot,
+  dailyCount,
   defaultAutopilot,
   loadAutopilot,
   saveAutopilot,
 } from './autopilot';
+import { remembrance } from './remembrance';
 import { Page, Heading, Card, Title, Body, Button, Select, Tag, ErrorBox, useT } from './ui';
 
 type Status = {
@@ -71,6 +73,7 @@ export function AutopilotScreen() {
     }
   }
   const s = status.data;
+  const count = dailyCount(config);
   const onOff = [
     { value: 'on', label: t('On', 'تشغيل') },
     { value: 'off', label: t('Off', 'إيقاف') },
@@ -127,23 +130,91 @@ export function AutopilotScreen() {
       </Card>
       <Card>
         <Title>{t('What reaches your phone and watch', 'ما يصل إلى هاتفك وساعتك')}</Title>
+        <Body muted>
+          {t(
+            `About ${count.total} worship notifications a day: prayer ${count.prayer}, after prayer ${count.afterPrayer}, morning/evening ${count.morningEvening}, zikr ${count.zikr}, Quran ${count.quran}.`,
+            `نحو ${count.total} إشعارًا يوميًا: الصلاة ${count.prayer}، بعد الصلاة ${count.afterPrayer}، الصباح والمساء ${count.morningEvening}، الذكر ${count.zikr}، القرآن ${count.quran}.`,
+          )}
+        </Body>
         {toggle(t('Autopilot', 'الطيار الآلي'), 'enabled')}
         {toggle(t('Prayer times', 'أوقات الصلاة'), 'prayer')}
-        {toggle(t('Remembrance after each prayer', 'الأذكار بعد كل صلاة'), 'afterPrayer')}
         <Select
-          label={t('Minutes after the prayer time', 'دقائق بعد وقت الصلاة')}
-          value={String(config.afterPrayerMinutes)}
-          options={[5, 10, 15, 20, 30].map(n => ({ value: String(n), label: String(n) }))}
-          onChange={v => update({ afterPrayerMinutes: Number(v) })}
+          label={t('Remembrance after prayer', 'الأذكار بعد الصلاة')}
+          value={config.afterPrayer ? config.afterPrayerFor : 'off'}
+          options={[
+            { value: 'off', label: t('Off', 'إيقاف') },
+            { value: 'fajr_maghrib', label: t('After Fajr and Maghrib (2 a day)', 'بعد الفجر والمغرب (مرتان يوميًا)') },
+            { value: 'all', label: t('After every prayer (5 a day)', 'بعد كل صلاة (5 مرات يوميًا)') },
+          ]}
+          onChange={v => update(v === 'off' ? { afterPrayer: false } : { afterPrayer: true, afterPrayerFor: v as Autopilot['afterPrayerFor'] })}
         />
+        {config.afterPrayer && (
+          <Select
+            label={t('Minutes after the prayer time', 'دقائق بعد وقت الصلاة')}
+            value={String(config.afterPrayerMinutes)}
+            options={[5, 10, 15, 20, 30].map(n => ({ value: String(n), label: String(n) }))}
+            onChange={v => update({ afterPrayerMinutes: Number(v) })}
+          />
+        )}
         {toggle(t('Morning & evening remembrance', 'أذكار الصباح والمساء'), 'morningEvening')}
-        {toggle(t('Daily Quran portion', 'الورد اليومي من القرآن'), 'quran')}
         <Select
-          label={t('Verses each day', 'عدد الآيات يوميًا')}
-          value={String(config.quranVerses)}
-          options={[3, 5, 10, 15, 20].map(n => ({ value: String(n), label: String(n) }))}
-          onChange={v => update({ quranVerses: Number(v) })}
+          label={t('Zikr & du’a through the day', 'الذكر والدعاء خلال اليوم')}
+          value={String(config.zikrPerDay)}
+          options={[0, 1, 2, 3, 4, 6, 8].map(n => ({
+            value: String(n),
+            label: n ? t(`${n} a day, each one different`, `${n} يوميًا، كل مرة مختلفة`) : t('Off', 'إيقاف'),
+          }))}
+          onChange={v => update({ zikrPerDay: Number(v) })}
         />
+        {config.zikrPerDay > 0 && (
+          <>
+            <Select
+              label={t('From', 'من')}
+              value={config.zikrFrom}
+              options={['06:00', '07:00', '08:00', '09:00', '10:00', '12:00'].map(v => ({ value: v, label: v }))}
+              onChange={v => update({ zikrFrom: v })}
+            />
+            <Select
+              label={t('Until', 'حتى')}
+              value={config.zikrTo}
+              options={['17:00', '18:00', '19:00', '20:00', '21:00', '22:00', '23:00'].map(v => ({ value: v, label: v }))}
+              onChange={v => update({ zikrTo: v })}
+            />
+            <Body muted>
+              {t(
+                `${remembrance.length} Quranic adhkar and du’as rotate; none repeats until all have been shown.`,
+                `يتناوب ${remembrance.length} ذكرًا ودعاءً من القرآن؛ لا يتكرر أي منها قبل عرضها جميعًا.`,
+              )}
+            </Body>
+          </>
+        )}
+        {toggle(t('Daily Quran portion', 'الورد اليومي من القرآن'), 'quran')}
+        {config.quran && (
+          <>
+            <Select
+              label={t('Portions a day', 'عدد المرات يوميًا')}
+              value={String(config.quranPerDay)}
+              options={[
+                { value: '1', label: t('Once, after Fajr', 'مرة بعد الفجر') },
+                { value: '2', label: t('Twice, after Fajr and Maghrib', 'مرتان بعد الفجر والمغرب') },
+                { value: '3', label: t('3 times, after Fajr, Dhuhr and Maghrib', '3 مرات بعد الفجر والظهر والمغرب') },
+              ]}
+              onChange={v => update({ quranPerDay: Number(v) })}
+            />
+            <Select
+              label={t('Verses each time', 'عدد الآيات كل مرة')}
+              value={String(config.quranVerses)}
+              options={[3, 5, 10, 15, 20].map(n => ({ value: String(n), label: String(n) }))}
+              onChange={v => update({ quranVerses: Number(v) })}
+            />
+            <Body muted>
+              {t(
+                'Each portion continues where the last one ended, through the whole Quran, so nothing repeats until you finish.',
+                'كل ورد يكمل من حيث انتهى السابق حتى ختم القرآن، فلا يتكرر شيء قبل الختم.',
+              )}
+            </Body>
+          </>
+        )}
         {toggle(t('Friday preparation', 'الاستعداد للجمعة'), 'friday')}
         {toggle(t('Calendar alerts', 'تنبيهات التقويم'), 'calendar')}
         <Select
@@ -171,8 +242,8 @@ export function AutopilotScreen() {
         />
         <Body muted>
           {t(
-            'Quran text: Tanzil; meaning: Pickthall. Remembrance: Sahih Muslim 591 and 597; Abu Dawud 5082. Nothing religious is AI-generated.',
-            'نص القرآن: Tanzil؛ المعنى: Pickthall. الأذكار: صحيح مسلم 591 و597؛ أبو داود 5082. لا يُولَّد أي نص ديني بالذكاء الاصطناعي.',
+            'Quran text, including the rotating adhkar and du’as: Tanzil; meaning: Pickthall. After-prayer and morning/evening remembrance: Sahih Muslim 591 and 597; Abu Dawud 5082. Nothing religious is AI-generated.',
+            'نص القرآن، ومنه الأذكار والأدعية المتناوبة: Tanzil؛ المعنى: Pickthall. أذكار ما بعد الصلاة والصباح والمساء: صحيح مسلم 591 و597؛ أبو داود 5082. لا يُولَّد أي نص ديني بالذكاء الاصطناعي.',
           )}
         </Body>
       </Card>
