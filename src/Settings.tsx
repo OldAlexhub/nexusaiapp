@@ -199,7 +199,7 @@ export function SettingsScreen({ navigation }: any) {
         <Title>{t('Recorder, watch & reminders', 'المسجل والساعة والتذكيرات')}</Title>
         <Button
           title={t('Recorder — phone and watch microphones', 'المسجل — ميكروفون الهاتف والساعة')}
-          onPress={() => navigation.navigate('Recorder')}
+          onPress={() => navigation.navigate('Main', { screen: 'Recorder' })}
         />
         <Button
           title={t('Autopilot — hands-free phone and watch alerts', 'الطيار الآلي — تنبيهات الهاتف والساعة دون لمس')}

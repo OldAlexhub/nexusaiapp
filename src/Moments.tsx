@@ -13,7 +13,7 @@ export function MomentsScreen({ navigation }: any) {
     <ErrorBox error={day.error} />
     <Card><Title>{day.data?.date || t('Today', 'اليوم')}</Title>
       <Body>{Math.round(((day.data?.audio?.recordedMs ?? 0) + (day.data?.totals?.durationMs ?? 0)) / 60000)} {t('minutes recorded', 'دقيقة مسجلة')} · {Math.round((day.data?.audio?.speechMs ?? 0) / 60000)} {t('min of speech', 'دقيقة كلام')} · {day.data?.audio?.conversations ?? 0} {t('conversations', 'محادثات')}</Body>
-      <Button title={t('Recorder', 'المسجل')} onPress={() => navigation.navigate('Recorder')} />
+      <Button title={t('Recorder', 'المسجل')} onPress={() => navigation.navigate('Main', { screen: 'Recorder' })} />
       <Button title={t('Prepare / update my journal', 'إعداد أو تحديث يومياتي')} secondary onPress={async () => {
         try { await request('/moments/journal', { date: day.data?.date }); setNotice(t('Journal queued in your companion.', 'تمت إضافة اليوميات إلى مهام المساعد.')); } catch (e: any) { setNotice(e.message); }
       }} /><Body muted>{notice}</Body>

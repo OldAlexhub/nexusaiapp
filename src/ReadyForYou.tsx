@@ -13,6 +13,7 @@ export function ReadyForYou({ navigation }: any) {
   const lesson = d?.subjects.find((s: any) => s.next),
     project = d?.projects.find((p: any) => p.nextAction),
     family = d?.family?.[0];
+  if (!lesson && !project && !family) return null;
   return (
     <View style={{ marginTop: 14 }}>
       <Title>{t('Ready for you', 'جاهز لك')}</Title>

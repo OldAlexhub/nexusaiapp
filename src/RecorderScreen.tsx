@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mic, MicOff, Watch, Server, Play, Square } from 'lucide-react-native';
+import { Watch, Server, Play, Square } from 'lucide-react-native';
 import { DateTime } from 'luxon';
 import { Native } from './native';
+import { RecorderControl } from './RecorderControl';
+import { useApp } from './state';
 import { read, request } from './services';
 import { sendCompanion } from './companion';
 import {
   useRecorder,
   refreshRecorder,
-  startRecorder,
   configureRecorder,
-  subscribeRecorder,
   playChunks,
   stopPlaying,
   duration,
@@ -41,146 +41,49 @@ const time = (iso: string | number) =>
   (typeof iso === 'number' ? DateTime.fromMillis(iso) : DateTime.fromISO(iso)).toFormat('HH:mm');
 
 /** The always-on recorder: phone microphone, Galaxy Watch second mic, server transcription. */
-export function RecorderScreen({ navigation }: any) {
-  const t = useT(),
-    c = useColors(),
-    cache = useQueryClient();
+export function RecorderScreen({ navigation, route }: any) {
+  const t = useT(), c = useColors(), cache = useQueryClient();
+  const ar = useApp(s => s.language).startsWith('ar');
   const { status, partial, lines, level, noise, speech, playing } = useRecorder();
-  const [busy, setBusy] = useState(''),
-    [error, setError] = useState<unknown>(null),
-    [date, setDate] = useState('');
+  const [busy, setBusy] = useState(''), [error, setError] = useState<unknown>(null), [date, setDate] = useState('');
+  const [section, setSection] = useState('conversations'), [showDraft, setShowDraft] = useState(false);
   useEffect(() => {
-    void refreshRecorder().catch(setError);
-    const unsubscribe = subscribeRecorder();
-    const timer = setInterval(() => void refreshRecorder().catch(() => {}), 5000);
-    return () => {
-      unsubscribe();
-      clearInterval(timer);
-    };
-  }, []);
-  const server = useQuery({
-    queryKey: ['audio-status'],
-    queryFn: () => request('/audio/status'),
-    refetchInterval: 15000,
-  });
-  const day = useQuery({
-    queryKey: ['audio-day', date],
-    queryFn: () => read(`/audio/day${date ? `?date=${date}` : ''}`),
-    enabled: !date || /^\d{4}-\d{2}-\d{2}$/.test(date),
-    refetchInterval: 20000,
-  });
-
-  async function act(name: string, fn: () => Promise<unknown>) {
-    setBusy(name);
-    setError(null);
-    try {
-      await fn();
-      await refreshRecorder();
-      cache.invalidateQueries({ queryKey: ['audio-status'] });
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy('');
-    }
+    if (['conversations', 'watch', 'settings'].includes(route?.params?.section)) setSection(route.params.section);
+  }, [route?.params?.section]);
+  useEffect(() => { void refreshRecorder().catch(setError); }, []);
+  const server = useQuery({ queryKey: ['audio-status'], queryFn: () => request('/audio/status'), refetchInterval: 15000, enabled: section === 'settings' });
+  const day = useQuery({ queryKey: ['audio-day', date], queryFn: () => read(`/audio/day${date ? `?date=${date}` : ''}`),
+    enabled: section === 'conversations' && (!date || /^\d{4}-\d{2}-\d{2}$/.test(date)), refetchInterval: 20000 });
+  async function act(key: string, fn: () => Promise<any>) {
+    setBusy(key); setError(null);
+    try { await fn(); await refreshRecorder(); void cache.invalidateQueries({ queryKey: ['audio-day'] }); void cache.invalidateQueries({ queryKey: ['audio-status'] }); }
+    catch (e) { setError(e); } finally { setBusy(''); }
   }
-
   const config = status?.config;
   const paused = (config?.pausedUntil ?? 0) > Date.now();
-  const hours = status?.quietHours;
-  const quiet = !!hours && (!hours.configured || hours.active);
-  const state = !config?.enabled
-    ? t('Recorder is off', 'المسجل متوقف')
-    : quiet
-      ? hours?.configured ? t('Paused for quiet hours', 'متوقف خلال ساعات الهدوء') : t('Waiting for quiet hours to sync', 'بانتظار مزامنة ساعات الهدوء')
-    : paused
-      ? t('Paused until ', 'متوقف حتى ') + time(config.pausedUntil)
-      : !status?.running
-        ? t('Waiting for one tap to resume', 'بانتظار لمسة للاستئناف')
-        : status.silenced
-          ? t('Mic in use by a call or another app', 'الميكروفون مستخدم في مكالمة أو تطبيق آخر')
-          : status.recording
-            ? t('Recording', 'يسجل الآن')
-            : t('Starting…', 'جارٍ البدء…');
-
+  const quiet = !status?.quietHours?.configured || status.quietHours.active;
   return (
-    <Page
-      onRefresh={async () => {
-        await refreshRecorder().catch(() => {});
-        cache.invalidateQueries();
-      }}
-    >
-      <Heading
-        title={t('Recorder', 'المسجل')}
-        subtitle={t(
-          'Your phone and watch listen outside your quiet hours. Nexus organizes your conversations.',
-          'يستمع هاتفك وساعتك خارج ساعات الهدوء. ينظّم Nexus محادثاتك.',
-        )}
-      />
+    <Page onRefresh={async () => { await refreshRecorder().catch(() => {}); void cache.invalidateQueries(); }}>
+      <Heading title={t('Record', 'التسجيل')} subtitle={t('Your conversations, remembered.', 'محادثاتك، محفوظة.')} />
+      <RecorderControl compact={section !== 'conversations'} onOpen={() => { setSection('conversations'); navigation.setParams({ section: 'conversations' }); }} onWatch={() => { setSection('watch'); navigation.setParams({ section: 'watch' }); }} />
+      <View accessibilityRole="tablist" style={{ flexDirection: ar ? 'row-reverse' : 'row', backgroundColor: c.surface, padding: 5, borderRadius: 18, borderWidth: 1, borderColor: c.border, gap: 4, marginBottom: 20 }}>
+        {[
+          ['conversations', t('Summaries', 'الملخصات')], ['watch', t('Watch', 'الساعة')], ['settings', t('Settings', 'الإعدادات')],
+        ].map(([id, label]) => <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: section === id }}
+          onPress={() => { setSection(id); navigation.setParams({ section: id }); }}
+          style={{ flex: 1, minHeight: 46, padding: 10, borderRadius: 13, justifyContent: 'center', backgroundColor: section === id ? c.soft : c.surface }}>
+          <Text style={{ color: section === id ? c.primary : c.muted, fontSize: 14, fontWeight: '700', textAlign: 'center' }}>{label}</Text>
+        </Pressable>)}
+      </View>
       <ErrorBox error={error} />
-
-      <Card>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          {config?.enabled && !paused && !quiet ? (
-            <Mic size={26} color={c.primary} />
-          ) : (
-            <MicOff size={26} color={c.muted} />
-          )}
-          <View style={{ flex: 1 }}>
-            <Title>{state}</Title>
-            {status?.lastError ? <Body muted>{status.lastError}</Body> : null}
-          </View>
-        </View>
-        {status?.running && status.recording && !paused && !quiet && (
-          <LevelMeter level={level} noise={noise} speech={speech} />
-        )}
-        {!status?.permitted && (
-          <Body muted style={{ marginTop: 8 }}>
-            {t('Microphone access is needed.', 'يلزم السماح بالوصول إلى الميكروفون.')}
-          </Body>
-        )}
-        {hours?.configured ? (
-          <Body muted>
-            {hours.start === hours.end
-              ? t('Quiet hours are disabled in server settings.', 'ساعات الهدوء معطلة في إعدادات الخادم.')
-              : `${t('Both microphones pause daily', 'يتوقف الميكروفونان يوميًا')} ${hours.start}–${hours.end} (${hours.timezone}). ${t('Recording resumes automatically afterward if enabled.', 'يُستأنف التسجيل تلقائيًا بعدها إذا كان مفعّلًا.')}`}
-          </Body>
-        ) : null}
-        {!config?.enabled || !status?.running ? (
-          <Button
-            title={t('Start recording', 'بدء التسجيل')}
-            busy={busy === 'start'}
-            onPress={() => act('start', startRecorder)}
-          />
-        ) : null}
-        {config?.enabled && status?.running && !paused && !quiet && (
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button secondary title={t('Pause 15 min', 'إيقاف 15 د')} busy={busy === 'p15'}
-                onPress={() => act('p15', () => Native.recorderPause(15))} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button secondary title={t('Pause 1 h', 'إيقاف ساعة')} busy={busy === 'p60'}
-                onPress={() => act('p60', () => Native.recorderPause(60))} />
-            </View>
-          </View>
-        )}
-        {config?.enabled && paused && !quiet && (
-          <Button title={t('Resume now', 'استئناف الآن')} busy={busy === 'resume'}
-            onPress={() => act('resume', () => Native.recorderResume())} />
-        )}
-        {config?.enabled && (
-          <Button secondary title={t('Stop recording', 'إيقاف التسجيل')} busy={busy === 'stop'}
-            onPress={() =>
-              Alert.alert(t('Stop recording?', 'إيقاف التسجيل؟'),
-                t('Nexus stops listening until you start it again. Recordings already made are kept.',
-                  'يتوقف Nexus عن الاستماع حتى تبدأ من جديد. تبقى التسجيلات المحفوظة.'),
-                [{ text: t('Keep recording', 'متابعة التسجيل'), style: 'cancel' },
-                  { text: t('Stop', 'إيقاف'), style: 'destructive', onPress: () => act('stop', () => Native.recorderStop()) }])
-            } />
-        )}
-      </Card>
-
-      {config?.liveDraft !== false && status?.running && (
+      {section === 'conversations' && <>
+        <TodayCard status={status} day={day.data} date={date} setDate={setDate} navigation={navigation}
+          playing={playing} onClose={() => act('close', () => request('/audio/conversations/close', {}))} closing={busy === 'close'} />
+        <ErrorBox error={day.error} />
+        {config?.enabled && status?.running && !paused && !quiet && <Button secondary title={t('Pause for an hour', 'إيقاف لمدة ساعة')} busy={busy === 'p60'} onPress={() => act('p60', () => Native.recorderPause(60))} />}
+        {status?.running && status.recording && !paused && !quiet && <LevelMeter level={level} noise={noise} speech={speech} />}
+        {config?.liveDraft !== false && status?.running && <Button secondary title={showDraft ? t('Hide live transcript', 'إخفاء النص المباشر') : t('Show live transcript', 'عرض النص المباشر')} onPress={() => setShowDraft(!showDraft)} />}
+      {showDraft && config?.liveDraft !== false && status?.running && (
         <Card>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <Title>{t('Live draft (on this phone)', 'مسودة مباشرة (على الهاتف)')}</Title>
@@ -207,25 +110,27 @@ export function RecorderScreen({ navigation }: any) {
         </Card>
       )}
 
-      <TodayCard status={status} day={day.data} date={date} setDate={setDate} navigation={navigation}
-        playing={playing} onClose={() => act('close', () => request('/audio/conversations/close', {}))} closing={busy === 'close'} />
-      <ErrorBox error={day.error} />
-
-      <QueueCard status={status} busy={busy === 'upload'} onUpload={() => act('upload', () => Native.recorderUploadNow())} />
-      <ServerCard data={server.data} error={server.error} />
-      <WatchCard status={status} onMode={mode => act('watch', () => configureRecorder({ watchMode: mode as any }))} />
-      <SettingsCard status={status} onChange={patch => act('settings', () => configureRecorder(patch))} />
-      <TranscriptionSettings />
-
-      <Card>
-        <Title>{t('Keep it running', 'إبقاؤه يعمل')}</Title>
-        <Body muted>
-          {t('Allow Nexus to run without battery limits so Android never stops the recorder. After a phone restart, one tap on the Nexus notification resumes recording — Android requires it.',
-            'اسمح لـ Nexus بالعمل دون قيود البطارية حتى لا يوقف Android المسجل. بعد إعادة تشغيل الهاتف، تكفي لمسة واحدة على إشعار Nexus لاستئناف التسجيل — يتطلبها Android.')}
-        </Body>
-        <Button secondary title={t('Battery settings', 'إعدادات البطارية')} onPress={() => Native.batterySettings()} />
-        <Button secondary title={t('App permissions', 'أذونات التطبيق')} onPress={() => Native.openAppSettings()} />
-      </Card>
+      </>}
+      {section === 'watch' && <WatchCard status={status} onMode={mode => act('watch', () => configureRecorder({ watchMode: mode as any }))} />}
+      {section === 'settings' && <>
+        <Card>
+          <Title>{t('Quiet hours', 'ساعات الهدوء')}</Title>
+          <Body muted>{status?.quietHours?.configured
+            ? status.quietHours.start === status.quietHours.end ? t('Quiet hours are disabled in your server settings.', 'ساعات الهدوء معطلة في إعدادات الخادم.') : `${status.quietHours.start}–${status.quietHours.end} · ${status.quietHours.timezone}`
+            : t('Waiting for your server schedule to sync.', 'بانتظار مزامنة جدول الخادم.')}</Body>
+          <Body muted>{t('Both microphones follow this schedule, including the watch in independent mode.', 'يتبع الميكروفونان هذا الجدول، بما في ذلك الساعة في الوضع المستقل.')}</Body>
+        </Card>
+        <SettingsCard status={status} onChange={patch => act('settings', () => configureRecorder(patch))} />
+        <TranscriptionSettings />
+        <QueueCard status={status} busy={busy === 'upload'} onUpload={() => act('upload', () => Native.recorderUploadNow())} />
+        <ServerCard data={server.data} error={server.error} />
+        <Card>
+          <Title>{t('Keep it running', 'إبقاؤه يعمل')}</Title>
+          <Body muted>{t('Allow background battery use to reduce interruptions. After a restart, tap the Nexus notification or open the app to resume.', 'اسمح باستخدام البطارية في الخلفية لتقليل الانقطاعات. بعد إعادة التشغيل، اضغط إشعار Nexus أو افتح التطبيق للاستئناف.')}</Body>
+          <Button secondary title={t('Battery settings', 'إعدادات البطارية')} onPress={() => Native.batterySettings()} />
+          <Button secondary title={t('App permissions', 'أذونات التطبيق')} onPress={() => Native.openAppSettings()} />
+        </Card>
+      </>}
     </Page>
   );
 }
@@ -248,26 +153,27 @@ function LevelMeter({ level, noise, speech }: { level: number; noise: number; sp
 
 function TodayCard({ status, day, date, setDate, navigation, playing, onClose, closing }: any) {
   const t = useT(), c = useColors();
+  const [chooseDate, setChooseDate] = useState(false);
   const q: RecorderStatus['queue'] | undefined = status?.queue;
   const conversations: any[] = day?.conversations ?? [];
   const chunks: any[] = day?.chunks ?? [];
   return (
     <>
       <Card>
-        <Title>{date || t('Today', 'اليوم')}</Title>
+        <Title>{date || t('Today’s conversations', 'محادثات اليوم')}</Title>
         {q && !date && (
           <Body>
             {duration(q.todayMs)} {t('recorded', 'مسجل')} · {duration(q.todaySpeechMs)} {t('speech', 'كلام')}
             {q.todayWatchChunks ? ` · ${q.todayWatchChunks} ${t('watch clips', 'مقاطع ساعة')}` : ''}
           </Body>
         )}
-        {day?.totals && (
-          <Body muted>
-            {t('On the server: ', 'على الخادم: ')}{duration(day.totals.recordedMs)} · {day.totals.conversations}{' '}
-            {t('conversations', 'محادثات')} · {bytes(day.totals.storedBytes)}
-          </Body>
-        )}
-        <Input label={t('Another day · YYYY-MM-DD', 'يوم آخر · YYYY-MM-DD')} value={date} onChangeText={setDate} />
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: chooseDate }} onPress={() => setChooseDate(!chooseDate)} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Text style={{ color: c.primary, fontSize: 13, fontWeight: '600' }}>{chooseDate ? t('Close date filter', 'إغلاق فلتر التاريخ') : t('Choose another day', 'اختيار يوم آخر')}</Text>
+        </Pressable>
+        {chooseDate && <>
+          <Input label={t('Date · YYYY-MM-DD', 'التاريخ · YYYY-MM-DD')} value={date} onChangeText={setDate} />
+          {date && <Button secondary title={t('Back to today', 'العودة إلى اليوم')} onPress={() => { setDate(''); setChooseDate(false); }} />}
+        </>}
         {!date && conversations.some(cv => cv.status === 'open') && (
           <Button secondary busy={closing} title={t('End the current conversation now', 'إنهاء المحادثة الحالية الآن')} onPress={onClose} />
         )}

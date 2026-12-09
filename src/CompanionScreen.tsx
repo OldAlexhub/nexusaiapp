@@ -35,17 +35,9 @@ import { useApp } from './state';
 import { Body, Button, useColors, useT } from './ui';
 import { Reading } from './Reading';
 import { Speech } from './Speech';
-import { useRecorder, refreshRecorder, duration } from './recorder';
+import { RecorderControl } from './RecorderControl';
 
 export function CompanionScreen({ navigation }: any) {
-  const recorder = useRecorder(s => s.status);
-  useEffect(() => {
-    void refreshRecorder().catch(() => {});
-    const timer = setInterval(() => void refreshRecorder().catch(() => {}), 15000);
-    return () => clearInterval(timer);
-  }, []);
-  const recorderPaused = (recorder?.config.pausedUntil ?? 0) > Date.now();
-  const listening = !!recorder?.config.enabled && !!recorder.running && !recorderPaused;
   const c = useColors(),
     t = useT(),
     state = useCompanion(),
@@ -370,24 +362,7 @@ export function CompanionScreen({ navigation }: any) {
             <Settings size={21} color={c.muted} />,
           )}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('Recorder status', 'حالة المسجل')}
-          onPress={() => navigation.navigate('Recorder')}
-          style={{ marginHorizontal: 20, marginBottom: 12, paddingHorizontal: 14, paddingVertical: 12,
-            borderRadius: 18, backgroundColor: c.soft, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: listening && !recorder?.lastError ? c.primary : c.muted }} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: c.text, fontSize: 13, fontWeight: '600' }}>
-              {listening ? t('With you · listening', 'معك · يستمع') :
-                recorderPaused ? t('Recorder paused', 'المسجل متوقف مؤقتًا') :
-                  recorder?.config.enabled ? t('Tap to resume recording', 'المس لاستئناف التسجيل') : t('Start your always-on recorder', 'شغّل المسجل الدائم')}
-            </Text>
-            <Text style={{ color: c.muted, fontSize: 11, marginTop: 3 }}>
-              {recorder?.queue ? `${duration(recorder.queue.todaySpeechMs)} ${t('of speech today', 'من الكلام اليوم')}${recorder.watch?.recording ? ` · ${t('watch listening', 'الساعة تستمع')}` : ''}` :
-                t('Memories, context and follow-through', 'ذكريات وسياق ومتابعة')}
-            </Text>
-          </View>
-          <ArrowUpRight size={16} color={c.muted} />
-        </Pressable>
+        <RecorderControl compact onOpen={() => navigation.navigate('Recorder')} />
         <FlatList
           ref={list}
           data={state.items}

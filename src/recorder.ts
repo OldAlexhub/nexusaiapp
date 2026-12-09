@@ -49,6 +49,7 @@ export type RecorderStatus = {
 };
 
 type State = {
+  controlBusy: boolean;
   status: RecorderStatus | null;
   partial: string;
   lines: LiveLine[];
@@ -59,6 +60,7 @@ type State = {
   error: string;
 };
 export const useRecorder = create<State>(() => ({
+  controlBusy: false,
   status: null,
   partial: '',
   lines: [],

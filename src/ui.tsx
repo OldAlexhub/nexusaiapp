@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import {
   View,
   Text,
@@ -14,6 +14,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { ChevronDown, Check, X, Inbox, AlertCircle } from 'lucide-react-native';
 import { useApp } from './state';
 import { Native } from './native';
@@ -54,9 +55,10 @@ export function Page({
   onRefresh,
 }: React.PropsWithChildren<{ refresh?: boolean; onRefresh?: () => void }>) {
   const c = useColors();
+  const tabBarHeight = useContext(BottomTabBarHeightContext);
   return (
     <SafeAreaView
-      edges={['top', 'left', 'right', 'bottom']}
+      edges={tabBarHeight == null ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: c.bg }}
     >
       <KeyboardAvoidingView
@@ -91,17 +93,17 @@ export function Heading({
   subtitle?: string;
   eyebrow?: string;
 }) {
-  const c = useColors();
+  const c = useColors(), ar = useApp(s => s.language).startsWith('ar');
   return (
     <View style={{ marginBottom: 24 }}>
       {eyebrow && (
         <Text style={[styles.eyebrow, { color: c.muted }]}>{eyebrow}</Text>
       )}
-      <Text accessibilityRole="header" style={[styles.h1, { color: c.text }]}>
+      <Text accessibilityRole="header" style={[styles.h1, { color: c.text, textAlign: ar ? 'right' : 'left' }]}>
         {title}
       </Text>
       {subtitle && (
-        <Text style={[styles.body, { color: c.muted, marginTop: 9 }]}>
+        <Text style={[styles.body, { color: c.muted, marginTop: 9, textAlign: ar ? 'right' : 'left' }]}>
           {subtitle}
         </Text>
       )}
@@ -148,9 +150,9 @@ export function Body({
   );
 }
 export function Title({ children }: React.PropsWithChildren) {
-  const c = useColors();
+  const c = useColors(), ar = useApp(s => s.language).startsWith('ar');
   return (
-    <Text accessibilityRole="header" style={[styles.h3, { color: c.text }]}>
+    <Text accessibilityRole="header" style={[styles.h3, { color: c.text, textAlign: ar ? 'right' : 'left' }]}>
       {children}
     </Text>
   );
@@ -492,11 +494,11 @@ export const styles = StyleSheet.create({
     marginBottom: 10,
   },
   body: { fontSize: 16, lineHeight: 25 },
-  card: { borderWidth: 1, borderRadius: 16, padding: 21, marginBottom: 17 },
+  card: { borderWidth: 1, borderRadius: 22, padding: 20, marginBottom: 16 },
   button: {
     borderWidth: 1,
     minHeight: 47,
-    borderRadius: 10,
+    borderRadius: 15,
     paddingHorizontal: 15,
     paddingVertical: 12,
     flexDirection: 'row',
