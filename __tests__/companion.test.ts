@@ -43,6 +43,8 @@ import {
   useCompanion,
   refreshCompanion,
   resumeAfterChatGptSignIn,
+  startCompanion,
+  newCompanionThread,
 } from '../src/companion';
 import { companionRetry } from '../src/companionRetry';
 import {
@@ -215,4 +217,57 @@ test('Multiple shared meeting results survive offline and acknowledging one neve
   );
   await removeMeeting(a.shareId);
   expect((await pendingMeetings()).map(v => v.shareId)).toEqual([b.shareId]);
+});
+
+describe('Chat threads', () => {
+  const hours = (n: number) => new Date(Date.now() - n * 3600000).toISOString();
+  const reset = () =>
+    useCompanion.setState({ threadId: null, threadDraft: false, threadTitle: '', threads: [], threadsSupported: false, items: [] });
+  const runBodies = () => requestMock.mock.calls.filter(([p]) => p === '/companion/runs').map(([, b]) => b);
+  beforeEach(reset);
+  test('A chat quiet for hours is not continued: the app opens a new chat and sends into it', async () => {
+    (read as jest.Mock).mockImplementation(async (path: string) =>
+      path === '/ai/provider' ? { ready: true }
+        : { thread: { id: 'old-thread', title: 'Yesterday', updated_at: hours(20) }, items: [{ id: 'r1', status: 'completed', created_at: hours(20) }] });
+    await refreshCompanion();
+    const s = useCompanion.getState();
+    expect(s.threadDraft).toBe(true); expect(s.threadId).not.toBe('old-thread'); expect(s.items).toEqual([]);
+    await sendCompanion('What did we decide today?'); await processCompanion();
+    expect(runBodies()[0].threadId).toBe(s.threadId);
+    expect(useCompanion.getState().threadTitle).toBe('What did we decide today?');
+  });
+  test('A recent chat continues, and a question from another screen starts its own chat', async () => {
+    (read as jest.Mock).mockImplementation(async (path: string) =>
+      path === '/ai/provider' ? { ready: true }
+        : { thread: { id: 'recent', title: 'Planning', updated_at: hours(1) }, items: [{ id: 'r1', status: 'completed', created_at: hours(1) }] });
+    await refreshCompanion();
+    expect(useCompanion.getState().threadId).toBe('recent');
+    await sendCompanion('And the budget?'); await processCompanion();
+    expect(runBodies()[0].threadId).toBe('recent');
+    await startCompanion('Help me understand this conversation and its follow-ups.', 'record-1'); await processCompanion();
+    const topic = runBodies()[1];
+    expect(topic.threadId).not.toBe('recent'); expect(topic.threadId).toBe(useCompanion.getState().threadId);
+    expect(topic.sourceRecordId).toBe('record-1');
+  });
+  test('A new chat whose first message is still on the phone stays open when the server has not seen it', async () => {
+    useCompanion.setState({ threadsSupported: true });
+    const id = await newCompanionThread();
+    requestMock.mockRejectedValue(new Error('Offline'));
+    await sendCompanion('Remember to call the plumber'); await processCompanion();
+    (read as jest.Mock).mockImplementation(async (path: string) => {
+      if (path === '/ai/provider') return { ready: true };
+      if (path.includes('?thread=')) throw new (ApiError as any)(404, 'Thread not found');
+      return { thread: { id: 'other', title: 'Other', updated_at: hours(1) }, items: [] };
+    });
+    await refreshCompanion();
+    expect(useCompanion.getState().threadId).toBe(id);
+    expect(useCompanion.getState().items.map(r => r.prompt)).toEqual(['Remember to call the plumber']);
+  });
+  test('Older servers without threads receive no thread id', async () => {
+    (read as jest.Mock).mockImplementation(async (path: string) => path === '/ai/provider' ? { ready: true } : { items: [] });
+    await refreshCompanion();
+    expect(useCompanion.getState().threadsSupported).toBe(false);
+    await sendCompanion('Plan a date night'); await processCompanion();
+    expect(runBodies()[0].threadId).toBeUndefined();
+  });
 });

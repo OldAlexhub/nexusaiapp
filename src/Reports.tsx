@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { modules } from '../shared/core/index';
 import { Native } from './native';
 import { read, request } from './services';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import {
   Page,
   Heading,
@@ -123,7 +123,7 @@ export function ReportsScreen({ route, navigation }: any) {
         title={t('Ask for a report or schedule', 'اطلب تقريراً أو جدولاً')}
         onPress={async () => {
           try {
-            await sendCompanion(
+            await startCompanion(
               'Help me review my progress from my saved records. Ask only if you need to know the period or focus; gather the actual figures and explain what matters.',
             );
             navigation.navigate('Main', { screen: 'Companion' });

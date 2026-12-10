@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { read } from './services';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import { Card, Title, Body, Button, useT } from './ui';
 export function WorshipGoals({ navigation }: any) {
   const t = useT(),
@@ -37,7 +37,7 @@ export function WorshipGoals({ navigation }: any) {
         title={t('Help me memorize Quran', 'ساعدني في حفظ القرآن')}
         onPress={async () => {
           try {
-            await sendCompanion(
+            await startCompanion(
               'Gather my Quran goals and actual practice logs. Help me choose a manageable memorization or review goal. Use surah, fromAyah and toAyah fields; create a worship goal after I choose the passage. Use the sourced Quran reader for exact verses and never generate Quran text.',
             );
             navigation.navigate('Main', { screen: 'Companion' });

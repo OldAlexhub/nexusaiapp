@@ -25,6 +25,7 @@ export const Native = NativeModules.NexusNative as {
   ensureSynced(): Promise<boolean>;
   chooseDateTime(initial: number, withTime: boolean): Promise<number | null>;
   exportReport(id: string, format: string): Promise<boolean>;
+  exportConversationReport(id: string, share: boolean): Promise<boolean>;
   cacheGet(key: string): Promise<string | null>;
   cacheSet(key: string, value: string): Promise<boolean>;
   enqueue(value: string): Promise<boolean>;

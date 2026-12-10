@@ -1,6 +1,6 @@
 {
   "name": "nexus_life_ai",
-  "version": "1.9.6",
+  "version": "1.10.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",

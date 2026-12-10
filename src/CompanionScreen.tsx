@@ -10,6 +10,8 @@ import {
   Alert,
   Share,
   Linking,
+  Modal,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -20,6 +22,9 @@ import {
   ArrowUpRight,
   Check,
   AudioLines,
+  MessageSquarePlus,
+  MessagesSquare,
+  X,
 } from 'lucide-react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { Native } from './native';
@@ -29,6 +34,10 @@ import {
   retryCompanion,
   undoCompanion,
   resumeCompanion,
+  newCompanionThread,
+  openCompanionThread,
+  archiveCompanionThread,
+  refreshThreads,
   type CompanionRun,
 } from './companion';
 import { useApp } from './state';
@@ -45,6 +54,7 @@ export function CompanionScreen({ navigation }: any) {
     offline = useApp(s => s.offline);
   const list = useRef<FlatList>(null),
     [voice, setVoice] = useState(false),
+    [chats, setChats] = useState(false),
     atBottom = useRef(true);
   useEffect(() => {
     cache.invalidateQueries();
@@ -352,10 +362,30 @@ export function CompanionScreen({ navigation }: any) {
             >
               Nexus
             </Text>
-            <Text style={{ fontSize: 12, color: c.muted, marginTop: 2 }}>
-              {t('Your life, connected.', 'حياتك، مترابطة.')}
+            <Text numberOfLines={1} style={{ fontSize: 12, color: c.muted, marginTop: 2 }}>
+              {state.threadsSupported
+                ? state.threadTitle || t('New chat', 'محادثة جديدة')
+                : t('Your life, connected.', 'حياتك، مترابطة.')}
             </Text>
           </View>
+          {state.threadsSupported &&
+            iconButton(
+              t('Your chats', 'محادثاتك'),
+              () => {
+                setChats(true);
+                void refreshThreads();
+              },
+              <MessagesSquare size={21} color={c.muted} />,
+            )}
+          {state.threadsSupported &&
+            iconButton(
+              t('New chat', 'محادثة جديدة'),
+              () => {
+                atBottom.current = true;
+                void newCompanionThread();
+              },
+              <MessageSquarePlus size={21} color={c.primary} />,
+            )}
           {iconButton(
             t('Settings', 'الإعدادات'),
             () => navigation.navigate('Settings'),
@@ -363,6 +393,56 @@ export function CompanionScreen({ navigation }: any) {
           )}
         </View>
         <RecorderControl compact onOpen={() => navigation.navigate('Recorder')} />
+        <Modal visible={chats} animationType="slide" transparent onRequestClose={() => setChats(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '80%', paddingBottom: 24 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', padding: 20, paddingBottom: 8 }}>
+                <Text style={{ flex: 1, fontSize: 20, fontWeight: '700', color: c.text }}>{t('Your chats', 'محادثاتك')}</Text>
+                {iconButton(t('Close', 'إغلاق'), () => setChats(false), <X size={21} color={c.muted} />)}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setChats(false);
+                  atBottom.current = true;
+                  void newCompanionThread();
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 20, marginBottom: 8, padding: 14, borderRadius: 16, backgroundColor: c.soft }}
+              >
+                <MessageSquarePlus size={19} color={c.primary} />
+                <Text style={{ color: c.primary, fontWeight: '600', fontSize: 15 }}>{t('Start a new chat', 'ابدأ محادثة جديدة')}</Text>
+              </Pressable>
+              <ScrollView contentContainerStyle={{ paddingHorizontal: 20 }}>
+                {state.threads.map(th => (
+                  <Pressable
+                    key={th.id}
+                    accessibilityRole="button"
+                    accessibilityHint={t('Long press to archive', 'اضغط مطولاً للأرشفة')}
+                    onPress={() => {
+                      setChats(false);
+                      atBottom.current = true;
+                      void openCompanionThread(th.id);
+                    }}
+                    onLongPress={() =>
+                      Alert.alert(th.title, t('Archive this chat? You can restore it from the web dashboard.', 'أرشفة هذه المحادثة؟ يمكنك استعادتها من لوحة التحكم.'), [
+                        { text: t('Cancel', 'إلغاء'), style: 'cancel' },
+                        { text: t('Archive', 'أرشفة'), style: 'destructive', onPress: () => archiveCompanionThread(th.id).catch(e => Alert.alert('Nexus', e.message)) },
+                      ])
+                    }
+                    style={{ paddingVertical: 13, borderBottomWidth: 1, borderColor: c.border, backgroundColor: th.id === state.threadId ? c.soft : undefined, paddingHorizontal: 8, borderRadius: 10 }}
+                  >
+                    <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '600', color: c.text }}>{th.title}</Text>
+                    <Text style={{ fontSize: 12, color: c.muted, marginTop: 3 }}>
+                      {new Date(th.updated_at).toLocaleString()} · {th.messages} {t('messages', 'رسائل')}
+                      {th.last_status && ['queued', 'processing'].includes(th.last_status) ? ` · ${t('waiting', 'بانتظار الرد')}` : ''}
+                    </Text>
+                  </Pressable>
+                ))}
+                {!state.threads.length && <Body muted>{t('No earlier chats yet.', 'لا توجد محادثات سابقة بعد.')}</Body>}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
         <FlatList
           ref={list}
           data={state.items}

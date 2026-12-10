@@ -81,6 +81,9 @@ const text = z.string().max(500000),
   optionalText = short.optional();
 export const iso = z.string().datetime({ offset: true });
 export const uuid = z.string().uuid();
+const audioProvenance = z.object({ conversationId: uuid, part: z.number().int().min(0).max(100000), startedAt: iso, endedAt: iso,
+  chunkIds: z.array(uuid).max(500).default([]), sources: z.array(z.enum(["phone", "watch"])).max(2).default([]),
+  languages: z.array(z.string().max(10)).max(10).default([]), ownerLabelled: z.boolean().default(false) }).strict();
 export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const timeOnly = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const timezone = z.string().refine((v) => {
@@ -117,9 +120,7 @@ export const dataSchemas = {
       capture: z.object({ sessionId: uuid, sequence: z.number().int().nonnegative(),
         durationMs: z.number().int().positive().max(60000), discontinuity: z.boolean() }).strict().optional(),
       // Phone/watch recording provenance (server-built transcripts and conversation overviews).
-      audio: z.object({ conversationId: uuid, part: z.number().int().min(0).max(100000), startedAt: iso, endedAt: iso,
-        chunkIds: z.array(uuid).max(500).default([]), sources: z.array(z.enum(["phone", "watch"])).max(2).default([]),
-        languages: z.array(z.string().max(10)).max(10).default([]), ownerLabelled: z.boolean().default(false) }).strict().optional(),
+      audio: audioProvenance.optional(),
     })
     .strict(),
   task: z
@@ -146,12 +147,14 @@ export const dataSchemas = {
       improvements: z.array(short).max(30).default([]),
       decisionsNeeded: z.array(short).max(30).default([]),
       sourceProvider: z
-        .enum(["memomind", "import", "manual"])
+        .enum(["memomind", "import", "manual", "recording"])
         .default("manual"),
       analysisProvider: z
         .enum(["memomind", "chatgpt_android", "nexus_llm", "none"])
         .default("none"),
       dateKnown: z.boolean().default(false),
+      // Set when the meeting report was generated from a phone/watch recording.
+      audio: audioProvenance.optional(),
     })
     .strict(),
   briefing: z

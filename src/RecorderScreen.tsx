@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, Pressable } from 'react-native';
+import { View, Text, Pressable, Alert } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Watch, Server, Play, Square } from 'lucide-react-native';
 import { DateTime } from 'luxon';
@@ -7,7 +7,7 @@ import { Native } from './native';
 import { RecorderControl } from './RecorderControl';
 import { useApp } from './state';
 import { read, request } from './services';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import {
   useRecorder,
   refreshRecorder,
@@ -153,7 +153,17 @@ function LevelMeter({ level, noise, speech }: { level: number; noise: number; sp
 
 function TodayCard({ status, day, date, setDate, navigation, playing, onClose, closing }: any) {
   const t = useT(), c = useColors();
-  const [chooseDate, setChooseDate] = useState(false);
+  const [chooseDate, setChooseDate] = useState(false), [exporting, setExporting] = useState('');
+  const exportPdf = async (id: string, share: boolean) => {
+    setExporting(id + (share ? ':share' : ':open'));
+    try {
+      await Native.exportConversationReport(id, share);
+    } catch (e: any) {
+      Alert.alert(t('PDF report', 'تقرير PDF'), e.message);
+    } finally {
+      setExporting('');
+    }
+  };
   const q: RecorderStatus['queue'] | undefined = status?.queue;
   const conversations: any[] = day?.conversations ?? [];
   const chunks: any[] = day?.chunks ?? [];
@@ -181,6 +191,8 @@ function TodayCard({ status, day, date, setDate, navigation, playing, onClose, c
       {conversations.map(cv => {
         const ids = chunks.filter(ch => ch.conversation_id === cv.id && ch.source === 'phone' && ch.storage !== 'pruned').map(ch => ch.id);
         const isPlaying = playing && chunks.some(ch => ch.id === playing && ch.conversation_id === cv.id);
+        const recordId = cv.report_record_id ?? cv.digest_record_id ?? cv.partsDetail?.find((p: any) => p.record_id)?.record_id;
+        const writing = cv.report_status === 'queued' || cv.report_status === 'processing';
         return (
           <Card key={cv.id}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -201,10 +213,18 @@ function TodayCard({ status, day, date, setDate, navigation, playing, onClose, c
             {cv.summary ? <Body>{cv.summary}</Body> : (
               <Body muted>
                 {cv.status === 'open'
-                  ? t('Nexus organizes this when the conversation ends.', 'ينظم Nexus هذه المحادثة عند انتهائها.')
+                  ? t('Nexus writes one report when the conversation ends.', 'يكتب Nexus تقريرًا واحدًا عند انتهاء المحادثة.')
+                  : writing
+                  ? t('Writing the report… this can take a few minutes.', 'جارٍ كتابة التقرير… قد يستغرق بضع دقائق.')
                   : t('Transcribing and organizing…', 'جارٍ التفريغ والتنظيم…')}
               </Body>
             )}
+            {cv.keyPoints?.slice(0, 5).map((point: string, i: number) => (
+              <Body key={i} style={{ marginTop: 4 }}>• {point}</Body>
+            ))}
+            {cv.report_status === 'transcript_only' && cv.report_error ? (
+              <Body muted style={{ fontSize: 12, marginTop: 6 }}>{cv.report_error}</Body>
+            ) : null}
             {cv.suggestions?.map((r: any) => (
               <Pressable key={r.id} onPress={() => navigation.navigate('SavedDetail', { id: r.id })}>
                 <Body style={{ color: c.primary, marginTop: 6 }}>→ {r.title}</Body>
@@ -215,14 +235,26 @@ function TodayCard({ status, day, date, setDate, navigation, playing, onClose, c
                 {t('Suggested from speech · review before committing', 'مقترح من الكلام · راجعه قبل الالتزام')}
               </Body>
             ) : null}
-            {(cv.partsDetail?.[0]?.record_id || cv.digest_record_id) && (
-              <Button secondary title={t('Open transcript', 'فتح النص')}
-                onPress={() => navigation.navigate('SavedDetail', { id: cv.partsDetail?.[0]?.record_id ?? cv.digest_record_id })} />
+            {cv.pdf && cv.status !== 'open' && (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Button title={t('Open PDF report', 'فتح تقرير PDF')} busy={exporting === cv.id + ':open'}
+                    disabled={!!exporting} onPress={() => exportPdf(cv.id, false)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button secondary title={t('Share PDF', 'مشاركة PDF')} busy={exporting === cv.id + ':share'}
+                    disabled={!!exporting} onPress={() => exportPdf(cv.id, true)} />
+                </View>
+              </View>
             )}
-            {cv.partsDetail?.[0]?.record_id && (
+            {recordId && (
+              <Button secondary title={cv.report_record_id ? t('Open report', 'فتح التقرير') : t('Open transcript', 'فتح النص')}
+                onPress={() => navigation.navigate('SavedDetail', { id: recordId })} />
+            )}
+            {recordId && (
               <Button secondary title={t('Ask about this conversation', 'اسأل عن هذه المحادثة')}
                 onPress={async () => {
-                  await sendCompanion('Help me understand this conversation and its follow-ups.', cv.partsDetail[0].record_id);
+                  await startCompanion('Help me understand this conversation and its follow-ups.', recordId);
                   navigation.navigate('Companion');
                 }} />
             )}

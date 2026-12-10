@@ -59,7 +59,7 @@ import { LearningScreen, ReviewScreen } from './Learning';
 import { QuranScreen } from './Quran';
 import { RecorderScreen } from './RecorderScreen';
 import { MomentsScreen } from './Moments';
-import { resumeCompanion, useCompanion } from './companion';
+import { freshenCompanion, resumeCompanion, useCompanion } from './companion';
 import { ensureRecorder, refreshRecorder, subscribeRecorder } from './recorder';
 import { HomeScreen } from './HomeScreen';
 import { refreshAutopilot } from './autopilot';
@@ -244,6 +244,7 @@ function Root() {
       const raw = await Native.consumeShare().catch(() => null);
       if (raw) await accept(raw);
       await processMeetingInbox().catch(() => {});
+      freshenCompanion();
       await resumeCompanion();
     };
     void resume();

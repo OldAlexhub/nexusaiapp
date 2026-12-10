@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { read, request } from './services';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import { Page, Heading, Card, Title, Body, Button, Input, ErrorBox, useT } from './ui';
 
 export function MomentsScreen({ navigation }: any) {
@@ -29,7 +29,7 @@ export function MomentsScreen({ navigation }: any) {
       <Body>{day.data.items.find((i: any) => i.parent_id === r.id && i.kind === 'memory')?.content || r.content}</Body>
       {r.data.capture?.discontinuity && <Body muted>{t('An audio gap was detected.', 'تم اكتشاف انقطاع في الصوت.')}</Body>}
       <Button secondary title={t('Open source transcript', 'فتح النص الأصلي')} onPress={() => navigation.navigate('SavedDetail', { id: r.id })} />
-      <Button secondary title={t('Ask about this moment', 'اسأل عن هذه اللحظة')} onPress={async () => { await sendCompanion('Help me understand this conversation and its follow-ups.', r.id); navigation.navigate('Companion'); }} />
+      <Button secondary title={t('Ask about this moment', 'اسأل عن هذه اللحظة')} onPress={async () => { await startCompanion('Help me understand this conversation and its follow-ups.', r.id); navigation.navigate('Companion'); }} />
     </Card>)}
     {!day.data?.sources?.length && <Body muted>{t('Turn on the Recorder to build your journal from the day’s conversations. Imported meeting transcripts are also available in Saved.', 'شغّل المسجل لبناء يومياتك من محادثات اليوم. نصوص الاجتماعات المستوردة متاحة أيضًا في المحفوظات.')}</Body>}
     {day.data?.truncated && <Body muted>{t('Showing the latest captures. Search Saved to find older details.', 'نعرض أحدث التسجيلات. ابحث في المحفوظات عن التفاصيل الأقدم.')}</Body>}

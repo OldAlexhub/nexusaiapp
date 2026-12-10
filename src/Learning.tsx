@@ -3,7 +3,7 @@ import { View, Text, Pressable, Alert } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { read, request } from './services';
 import { Native } from './native';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import {
   Page,
   Heading,
@@ -26,7 +26,7 @@ export function LearningScreen({ navigation }: any) {
       queryFn: () => read('/companion/overview'),
     });
   const ask = async () => {
-    await sendCompanion(
+    await startCompanion(
       'Gather my learning goals, unfinished lessons and recent practice feedback. Choose the next useful five-minute lesson, explain why it helps and prepare it if missing.',
     );
     navigation.navigate('Main', { screen: 'Companion' });

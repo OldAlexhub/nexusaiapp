@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, Linking, Alert } from 'react-native';
 import { collection } from './Supplications';
 import { request } from './services';
-import { sendCompanion } from './companion';
+import { startCompanion } from './companion';
 import { WorshipGoals } from './WorshipGoals';
 import { cached, saveCache } from './native';
 import {
@@ -209,7 +209,7 @@ export function WorshipScreen({ navigation }: any) {
         title={t('Prepare my Ramadan & Quran plan', 'جهز خطة رمضان والقرآن')}
         onPress={async () => {
           try {
-            await sendCompanion(
+            await startCompanion(
               'Prepare a personal Ramadan and Quran plan. Gather my prayer location, existing worship goals and available time. Verify dates for my location or ask which local announcement I follow. Use date-bounded prayer-relative reminders for suhoor and iftar only after dates are confirmed; never claim calculated dates prove a local moon sighting.',
             );
             navigation.navigate('Main', { screen: 'Companion' });

@@ -100,6 +100,27 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   val conn=URL(session.getString("baseUrl")+path).openConnection() as HttpURLConnection;conn.setRequestProperty("Authorization","Bearer "+session.getString("token"));conn.connectTimeout=15000;conn.readTimeout=30000;conn.instanceFollowRedirects=false
   try{check(conn.responseCode==200){"Export could not be downloaded. Try JSON or Excel if an Arabic PDF font is not configured."};val folder=File(ctx.cacheDir,"exports").apply{mkdirs()};val file=File(folder,"nexus-$id.$format");conn.inputStream.use{input->file.outputStream().use{output->input.copyTo(output)}};val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file);val mime=when(format){"pdf"->"application/pdf";"xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";"csv"->"text/csv";else->"application/json"};Handler(Looper.getMainLooper()).post{ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Export Nexus report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))};true}finally{conn.disconnect()}
  }
+ // Downloads one recorded conversation's report as a PDF, then opens it (share=false) or shares it.
+ @ReactMethod fun exportConversationReport(id:String,share:Boolean,p:Promise)=run(p){
+  require(id.matches(Regex("[0-9a-f-]{36}")))
+  val session=JSONObject(store.secureGet("nexus_session")?:throw IllegalStateException("Sign in first"))
+  val conn=URL(session.getString("baseUrl")+"/api/audio/conversations/$id/report.pdf?download=1").openConnection() as HttpURLConnection
+  conn.setRequestProperty("Authorization","Bearer "+session.getString("token"));conn.setRequestProperty("X-Nexus-Client","android");conn.connectTimeout=15000;conn.readTimeout=90000;conn.instanceFollowRedirects=false
+  try{
+   val code=conn.responseCode
+   check(code==200){if(code==409)"This conversation has no transcript yet." else "The PDF report could not be downloaded ($code)."}
+   val name=Regex("filename=\"([^\"]+)\"").find(conn.getHeaderField("Content-Disposition")?:"")?.groupValues?.get(1)?.replace(Regex("[^A-Za-z0-9._-]"),"-")?.takeIf{it.endsWith(".pdf")}?:"nexus-conversation-$id.pdf"
+   val folder=File(ctx.cacheDir,"exports").apply{mkdirs()};val file=File(folder,name)
+   conn.inputStream.use{input->file.outputStream().use{output->input.copyTo(output)}}
+   val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file)
+   val send=Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share conversation report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+   Handler(Looper.getMainLooper()).post{
+    if(share)ctx.startActivity(send)
+    else try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:android.content.ActivityNotFoundException){ctx.startActivity(send)}
+   }
+   true
+  }finally{conn.disconnect()}
+ }
  @ReactMethod fun getSession(p:Promise)=run(p){store.secureGet("nexus_session")}
  @ReactMethod fun connectPersonal(token:String?,p:Promise)=run(p){PersonalDevice(ctx,store).connect(token)}
  @ReactMethod fun copyText(text:String,p:Promise)=run(p){require(text.length<=100000);(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Nexus briefing",text));true}

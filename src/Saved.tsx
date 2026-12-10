@@ -13,7 +13,7 @@ import { DateTime } from 'luxon';
 import { read, request } from './services';
 import { Native, cached, saveCache } from './native';
 import { kindLabels } from '../shared/core/forms';
-import { useCompanion, sendCompanion } from './companion';
+import { useCompanion, startCompanion, newCompanionThread } from './companion';
 import {
   Page,
   Heading,
@@ -281,7 +281,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
     );
   async function ask(prompt: string) {
     try {
-      await sendCompanion(prompt, id);
+      await startCompanion(prompt, id);
       navigation.navigate('Main', { screen: 'Companion' });
     } catch (e: any) {
       Alert.alert('Nexus', e.message);
@@ -513,7 +513,8 @@ export function SavedDetailScreen({ route, navigation }: any) {
       <Button
         title={t('Talk about this', 'تحدث عن هذا')}
         secondary
-        onPress={() => {
+        onPress={async () => {
+          if (useCompanion.getState().threadsSupported) await newCompanionThread();
           useCompanion.setState({
             sourceId: id,
             draft: `About “${r.title}”: `,
