@@ -1,6 +1,9 @@
 import { NativeModules, NativeEventEmitter } from 'react-native';
 export const Native = NativeModules.NexusNative as {
   uuid(): Promise<string>;
+  widgetInfo(): Promise<string>;
+  widgetPin(): Promise<boolean>;
+  widgetAgendaTitles(enabled: boolean): Promise<boolean>;
   recorderStart(): Promise<boolean>;
   recorderStop(): Promise<boolean>;
   recorderPause(minutes: number): Promise<boolean>;
@@ -33,6 +36,7 @@ export const Native = NativeModules.NexusNative as {
   chooseDateTime(initial: number, withTime: boolean): Promise<number | null>;
   exportReport(id: string, format: string): Promise<boolean>;
   exportConversationReport(id: string, share: boolean): Promise<boolean>;
+  saveConversationPdf(id: string): Promise<boolean>;
   cacheGet(key: string): Promise<string | null>;
   clearReadCache(): Promise<boolean>;
   cacheSet(key: string, value: string): Promise<boolean>;

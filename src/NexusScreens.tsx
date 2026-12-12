@@ -648,6 +648,8 @@ export function ConversationDetailScreen({ route, navigation }: any) {
               Native.exportConversationReport(id, false).catch(setError)
             }
           />
+          <Button secondary title={t('Download PDF','تنزيل PDF')} onPress={()=>Native.saveConversationPdf(id).catch(setError)}/>
+          <Button secondary title={t('Share PDF','مشاركة PDF')} onPress={()=>Native.exportConversationReport(id,true).catch(setError)}/>
           <Button
             secondary
             title={

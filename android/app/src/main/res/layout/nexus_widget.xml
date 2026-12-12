@@ -1,0 +1,34 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+ android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp" android:background="@drawable/widget_background">
+ <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical">
+  <TextView android:id="@+id/widget_brand" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:text="nexus." android:textSize="27sp" android:textStyle="bold" android:textColor="@color/widget_accent" android:gravity="start|center_vertical"/>
+  <TextView android:id="@+id/widget_date" android:layout_marginStart="12dp" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Your day, connected" android:textSize="12sp" android:textColor="@color/widget_muted" android:maxLines="2"/>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Ready to listen" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/widget_ink" android:maxLines="2" android:ellipsize="end"/>
+ <TextView android:id="@+id/widget_device" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Phone and watch" android:textSize="12sp" android:textColor="@color/widget_muted" android:maxLines="1" android:ellipsize="end"/>
+ <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="10dp">
+  <TextView android:id="@+id/widget_primary" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="@drawable/widget_button" android:gravity="center" android:text="Open recorder" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_bg" android:maxLines="1" android:ellipsize="end" android:paddingHorizontal="8dp"/>
+  <TextView android:id="@+id/widget_stop" android:layout_width="70dp" android:layout_height="match_parent" android:layout_marginStart="8dp" android:background="@drawable/widget_secondary" android:gravity="center" android:text="Stop" android:textSize="14sp" android:textColor="@color/widget_accent" android:visibility="gone"/>
+ </LinearLayout>
+ <LinearLayout android:id="@+id/widget_metrics" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp" android:layout_marginTop="10dp" android:background="@drawable/widget_card" android:padding="8dp">
+  <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+   <TextView android:id="@+id/widget_memories" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-" android:textSize="22sp" android:textStyle="bold" android:textColor="@color/widget_ink"/>
+   <TextView android:id="@+id/widget_memories_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="memories saved" android:textSize="11sp" android:textColor="@color/widget_muted" android:maxLines="1"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center">
+   <TextView android:id="@+id/widget_queue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="-" android:textSize="22sp" android:textStyle="bold" android:textColor="@color/widget_ink"/>
+   <TextView android:id="@+id/widget_queue_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="awaiting analysis" android:textSize="11sp" android:textColor="@color/widget_muted" android:maxLines="1"/>
+  </LinearLayout>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_memory_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Summaries and memories, handled for you." android:textSize="12sp" android:textColor="@color/widget_accent" android:maxLines="2" android:ellipsize="end"/>
+ <LinearLayout android:id="@+id/widget_details" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:layout_marginTop="12dp" android:background="@drawable/widget_card" android:padding="12dp">
+  <TextView android:id="@+id/widget_agenda_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="UP NEXT" android:textSize="11sp" android:letterSpacing="0.1" android:textStyle="bold" android:textColor="@color/widget_muted"/>
+  <TextView android:id="@+id/widget_agenda" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="8dp" android:text="Your agenda at a glance." android:textSize="14sp" android:textColor="@color/widget_ink" android:maxLines="6" android:ellipsize="end"/>
+  <TextView android:id="@+id/widget_recordings" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:text="Conversations and PDFs" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_accent" android:maxLines="1" android:ellipsize="end"/>
+ </LinearLayout>
+ <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="12dp">
+  <TextView android:id="@+id/widget_ask" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="@drawable/widget_secondary" android:gravity="center" android:text="Ask Nexus" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_accent"/>
+  <TextView android:id="@+id/widget_memory" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="8dp" android:background="@drawable/widget_secondary" android:gravity="center" android:text="Memory" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/widget_accent"/>
+ </LinearLayout>
+ <TextView android:id="@+id/widget_footer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Your memory. Your server." android:textSize="10sp" android:textColor="@color/widget_muted" android:maxLines="1" android:ellipsize="end"/>
+</LinearLayout>

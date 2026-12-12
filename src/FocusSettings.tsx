@@ -27,6 +27,8 @@ export function FocusSettings({ navigation }: any) {
     [safe, setSafe] = useState(false),
     [error, setError] = useState<any>(null),
     [busy, setBusy] = useState(false);
+  const [widgetTitles,setWidgetTitles]=useState(false),[widgetMessage,setWidgetMessage]=useState('');
+  useEffect(()=>{if(Native.widgetInfo)void Native.widgetInfo().then(raw=>setWidgetTitles(JSON.parse(raw).agendaTitles)).catch(setError);},[]);
   const active = accounts.find(a => a.active && a.authorized),
     prefs = q.data?.preferences;
   async function refresh() {
@@ -97,6 +99,17 @@ export function FocusSettings({ navigation }: any) {
         )}
       />
       <ErrorBox error={error || q.error} />
+      <Card>
+        <Title>{t('Nexus on your home screen','نيكسس على شاشتك الرئيسية')}</Title>
+        <Body muted>{t('A full-page widget for recording, your agenda, automatic memory and conversation PDFs. Resize it to fit your screen.','أداة بملء الصفحة للتسجيل وجدولك والذاكرة التلقائية وملفات PDF للمحادثات. غيّر حجمها لتناسب شاشتك.')}</Body>
+        <Button title={t('Add home-screen widget','إضافة الأداة للشاشة الرئيسية')} onPress={async()=>{try{const offered=await Native.widgetPin();setWidgetMessage(offered?t('Confirm placement on your home screen, then drag the edges to resize.','أكد وضع الأداة على شاشتك الرئيسية، ثم اسحب الأطراف لتغيير الحجم.'):t('Long-press your home screen, choose Widgets, then Nexus.','اضغط مطولًا على الشاشة الرئيسية واختر الأدوات ثم نيكسس.'));}catch(e){setError(e);}}}/>
+        {!!widgetMessage&&<Body muted>{widgetMessage}</Body>}
+        <View style={{flexDirection:'row',alignItems:'center',gap:12}}>
+          <Body style={{flex:1}}>{t('Show event titles on the widget','عرض عناوين المواعيد على الأداة')}</Body>
+          <Switch value={widgetTitles} onValueChange={async value=>{try{await Native.widgetAgendaTitles(value);setWidgetTitles(value);}catch(e){setError(e);}}}/>
+        </View>
+        <Body muted>{t('Event titles are hidden by default. Conversation text and memory contents stay inside the app.','عناوين المواعيد مخفية افتراضيًا. نصوص المحادثات ومحتويات الذاكرة تبقى داخل التطبيق.')}</Body>
+      </Card>
       <Card>
         <Title>ChatGPT</Title>
         <Body muted>

@@ -44,9 +44,15 @@
             <category android:name="android.intent.category.DEFAULT" />
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="nexuslife" android:host="pair" />
+            <data android:scheme="nexuslife" android:host="widget" />
         </intent-filter>
       </activity>
       <receiver android:name=".NexusAlarmReceiver" android:exported="false" />
+      <receiver android:name=".NexusWidget" android:exported="false" android:label="@string/widget_name">
+        <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+        <meta-data android:name="android.appwidget.provider" android:resource="@xml/nexus_widget_info" />
+      </receiver>
+      <receiver android:name=".NexusWidgetAction" android:exported="false" />
       <!-- Continuous phone-microphone recorder. -->
       <service android:name=".NexusRecorderService" android:exported="false" android:foregroundServiceType="microphone" />
       <!-- Galaxy Watch clips and status over the Wear OS Data Layer (same package and signing key on the watch). -->

@@ -115,6 +115,7 @@ class NexusWearListener : WearableListenerService() {
           path == WatchBridge.STATUS -> {
             val status = JSONObject(map.getString("status") ?: continue).put("receivedAt", System.currentTimeMillis())
             NexusStore(this).cacheSet("watch_status", status.toString())
+            NexusWidget.refresh(this)
             val queue = NexusAudioQueue.get(this)
             status.optJSONArray("endedSessions")?.let { ended ->
               for (i in 0 until ended.length()) ended.optJSONObject(i)?.let { queue.endSession(it.getString("id"), it.getString("endedAt")) }

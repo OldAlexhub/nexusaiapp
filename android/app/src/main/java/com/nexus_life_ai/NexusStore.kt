@@ -17,6 +17,7 @@ import org.json.JSONObject
 
 /** Only bounded caches and pending changes live here. PostgreSQL remains authoritative. */
 class NexusStore(context: Context): SQLiteOpenHelper(context,"nexus-offline.db",null,1) {
+  private val appContext=context.applicationContext
   private val prefs=context.getSharedPreferences("nexus-private",Context.MODE_PRIVATE)
   override fun onCreate(db:SQLiteDatabase) {
     db.execSQL("CREATE TABLE cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated INTEGER NOT NULL)")
@@ -35,11 +36,12 @@ class NexusStore(context: Context): SQLiteOpenHelper(context,"nexus-offline.db",
   fun seal(value:String):String {val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());return Base64.encodeToString(c.iv+c.doFinal(value.toByteArray(Charsets.UTF_8)),Base64.NO_WRAP)}
   fun open(value:String):String {val bytes=Base64.decode(value,Base64.NO_WRAP);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)));return String(c.doFinal(bytes.copyOfRange(12,bytes.size)),Charsets.UTF_8)}
   @Synchronized fun secureGet(name:String):String?=prefs.getString(name,null)?.let{open(it)}
-  @Synchronized fun secureSet(name:String,value:String?) {val e=prefs.edit();if(value==null)e.remove(name) else e.putString(name,seal(value));check(e.commit()){"Secure storage could not be saved"}}
+  @Synchronized fun secureSet(name:String,value:String?) {val e=prefs.edit();if(value==null)e.remove(name) else e.putString(name,seal(value));check(e.commit()){"Secure storage could not be saved"};if(name=="nexus_session")NexusWidget.refresh(appContext)}
   @Synchronized fun cacheGet(key:String):String?=readableDatabase.rawQuery("SELECT value FROM cache WHERE key=?",arrayOf(key)).use{if(it.moveToFirst())open(it.getString(0)) else null}
+  @Synchronized fun cacheUpdated(key:String):Long=readableDatabase.rawQuery("SELECT updated FROM cache WHERE key=?",arrayOf(key)).use{if(it.moveToFirst())it.getLong(0) else 0L}
   @Synchronized fun cacheSet(key:String,value:String) {require(value.length<=4_000_000);val v=ContentValues().apply{put("key",key);put("value",seal(value));put("updated",System.currentTimeMillis())};writableDatabase.insertWithOnConflict("cache",null,v,SQLiteDatabase.CONFLICT_REPLACE)}
   /** Read replicas can be discarded without touching unsent notes, audio or AI receipts. */
-  @Synchronized fun clearReadCache() {writableDatabase.delete("cache","(key LIKE '/%' AND key <> '/settings') OR key='notification_plan'",null)}
+  @Synchronized fun clearReadCache() {writableDatabase.delete("cache","(key LIKE '/%' AND key <> '/settings') OR key='notification_plan'",null);NexusWidget.refresh(appContext)}
   @Synchronized fun watchRequests():JSONArray {val items=JSONArray();readableDatabase.rawQuery("SELECT value FROM cache WHERE key LIKE 'watch-request:%' ORDER BY updated",null).use{while(it.moveToNext())items.put(JSONObject(open(it.getString(0))))};return items}
   @Synchronized fun watchAck(id:String){require(id.matches(Regex("[0-9a-f-]{36}")));writableDatabase.delete("cache","key=?",arrayOf("watch-request:$id"))}
   @Synchronized fun enqueue(json:String) {val op=JSONObject(json);val id=op.getString("operationId");require(id.length==36);val v=ContentValues().apply{put("id",id);put("value",seal(json));put("created",System.currentTimeMillis())};writableDatabase.insertOrThrow("pending",null,v)}

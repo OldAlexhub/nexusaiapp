@@ -50,6 +50,9 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun addListener(name:String){}
  @ReactMethod fun removeListeners(count:Int){}
  @ReactMethod fun uuid(p:Promise){p.resolve(UUID.randomUUID().toString())}
+ @ReactMethod fun widgetInfo(p:Promise)=run(p){JSONObject().put("installed",NexusWidget.ids(ctx).isNotEmpty()).put("agendaTitles",store.cacheGet("widget:agenda-titles")=="true").toString()}
+ @ReactMethod fun widgetPin(p:Promise){Handler(Looper.getMainLooper()).post{try{p.resolve(NexusWidget.pin(ctx))}catch(e:Exception){p.reject("WIDGET",e.message)}}}
+ @ReactMethod fun widgetAgendaTitles(enabled:Boolean,p:Promise)=run(p){store.cacheSet("widget:agenda-titles",enabled.toString());NexusWidget.refresh(ctx);true}
  // ---- Recorder (phone microphone + Galaxy Watch) ----
  @ReactMethod fun recorderStart(p:Promise){try{check(ctx.currentActivity!=null){"Open Nexus to start recording"};NexusRecorderService.start(ctx);p.resolve(true)}catch(e:Exception){p.reject("RECORDER",e.message)}}
  @ReactMethod fun recorderStop(p:Promise)=run(p){NexusRecorderService.stop(ctx);true}
@@ -132,7 +135,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   try{check(conn.responseCode==200){"Export could not be downloaded. Try JSON or Excel if an Arabic PDF font is not configured."};val folder=File(ctx.cacheDir,"exports").apply{mkdirs()};val file=File(folder,"nexus-$id.$format");conn.inputStream.use{input->file.outputStream().use{output->input.copyTo(output)}};val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file);val mime=when(format){"pdf"->"application/pdf";"xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";"csv"->"text/csv";else->"application/json"};Handler(Looper.getMainLooper()).post{ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Export Nexus report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))};true}finally{conn.disconnect()}
  }
  // Downloads one recorded conversation's report as a PDF, then opens it (share=false) or shares it.
- @ReactMethod fun exportConversationReport(id:String,share:Boolean,p:Promise)=run(p){
+ private fun conversationPdf(id:String):File {
   require(id.matches(Regex("[0-9a-f-]{36}")))
   val session=JSONObject(store.secureGet("nexus_session")?:throw IllegalStateException("Sign in first"))
   val conn=URL(session.getString("baseUrl")+"/api/audio/conversations/$id/report.pdf?download=1").openConnection() as HttpURLConnection
@@ -143,24 +146,39 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
    val name=Regex("filename=\"([^\"]+)\"").find(conn.getHeaderField("Content-Disposition")?:"")?.groupValues?.get(1)?.replace(Regex("[^A-Za-z0-9._-]"),"-")?.takeIf{it.endsWith(".pdf")}?:"nexus-conversation-$id.pdf"
    val folder=File(ctx.cacheDir,"exports").apply{mkdirs()};val file=File(folder,name)
    conn.inputStream.use{input->file.outputStream().use{output->input.copyTo(output)}}
-   val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file)
-   val send=Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share conversation report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-   Handler(Looper.getMainLooper()).post{
-    if(share)ctx.startActivity(send)
-    else try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:android.content.ActivityNotFoundException){ctx.startActivity(send)}
-   }
-   true
+   return file
   }finally{conn.disconnect()}
+ }
+ @ReactMethod fun exportConversationReport(id:String,share:Boolean,p:Promise)=run(p){
+  val file=conversationPdf(id);val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".files",file)
+  val send=Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share conversation report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  Handler(Looper.getMainLooper()).post{
+   if(share)ctx.startActivity(send)
+   else try{ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))}catch(e:android.content.ActivityNotFoundException){ctx.startActivity(send)}
+  };true
+ }
+ private val savingPdf=AtomicBoolean(false)
+ private var pdfExport:Pair<File,Promise>?=null
+ @ReactMethod fun saveConversationPdf(id:String,p:Promise){
+  if(!savingPdf.compareAndSet(false,true)){p.reject("BUSY","A PDF save is already open");return}
+  executor.execute{try{
+   val file=conversationPdf(id)
+   Handler(Looper.getMainLooper()).post{try{
+    val activity=ctx.currentActivity?:throw IllegalStateException("Open Nexus to save the PDF")
+    pdfExport=Pair(file,p)
+    activity.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,file.name),4815)
+   }catch(e:Exception){pdfExport=null;savingPdf.set(false);p.reject("PDF_SAVE",e.message)}}
+  }catch(e:Exception){savingPdf.set(false);p.reject("PDF_SAVE",e.message)}}
  }
  @ReactMethod fun getSession(p:Promise)=run(p){store.secureGet("nexus_session")}
  @ReactMethod fun connectPersonal(token:String?,p:Promise)=run(p){PersonalDevice(ctx,store).connect(token)}
  @ReactMethod fun copyText(text:String,p:Promise)=run(p){require(text.length<=100000);(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("Nexus briefing",text));true}
  @ReactMethod fun ensureSynced(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();true}
  @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
- @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
+ @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();NexusWidget.refresh(ctx);true}
  @ReactMethod fun cacheGet(key:String,p:Promise)=run(p){store.cacheGet(key)}
  @ReactMethod fun clearReadCache(p:Promise)=run(p){store.clearReadCache();NexusNotifications.cancelAll(ctx,store);true}
- @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);if(key=="/settings")RecorderQuietHours.settingsChanged(ctx);true}
+ @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);if(key=="/settings")RecorderQuietHours.settingsChanged(ctx);if(key in listOf("/settings","/product/today","/product/memory-automation"))NexusWidget.refresh(ctx);true}
  @ReactMethod fun enqueue(value:String,p:Promise)=run(p){store.enqueue(value);true}
  @ReactMethod fun pending(p:Promise)=run(p){store.pending().toString()}
  @ReactMethod fun pendingResult(id:String,status:String,error:String?,p:Promise)=run(p){store.pendingResult(id,status,error);true}
@@ -222,6 +240,8 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   try{activity.startActivityForResult(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,language).putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,"Tell Nexus what you need"),4813)}catch(_:android.content.ActivityNotFoundException){dictation=null;p.reject("VOICE_UNAVAILABLE","Voice input is not installed. You can use your keyboard microphone or type your request.")}
  }
  override fun onActivityResult(activity:Activity,requestCode:Int,resultCode:Int,data:Intent?){
+  if(requestCode==4815){val pending=pdfExport;pdfExport=null;savingPdf.set(false);if(pending==null)return;val(file,p)=pending;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(false);return};run(p){val output=ctx.contentResolver.openOutputStream(data.data!!,"wt")?:throw IllegalStateException("The selected file could not be opened");output.use{out->file.inputStream().use{it.copyTo(out)}};true};return}
+
   if(requestCode==4814){val p=audioPicker;val id=audioRecord;audioPicker=null;audioRecord=null;if(p==null)return;if(resultCode!=Activity.RESULT_OK||data?.data==null||id==null){p.resolve(null);return};run(p){uploadAudio(data.data!!,id)};return}
   if(requestCode==4813){val p=dictation;dictation=null;p?.resolve(if(resultCode==Activity.RESULT_OK)data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.take(12000) else null);return}
   if(requestCode!=4812)return;val p=picker?:return;picker=null;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(null);return};run(p){JSONObject().put("title","Imported transcript").put("filename","selected-transcript.txt").put("text",readText(data.data!!)).toString()}}

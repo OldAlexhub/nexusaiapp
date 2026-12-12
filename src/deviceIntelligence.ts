@@ -12,6 +12,9 @@ export function syncDeviceIntelligence(force=false){
  lastSync=Date.now();
  active=(async()=>{
   const settings=await read('/settings');
+  if(Native.widgetInfo && JSON.parse(await Native.widgetInfo()).installed){
+   await Promise.all([read('/product/today'),read('/product/memory-automation')]);
+  }
   if(settings.preferences.calendarSync&&(force||Date.now()-lastCalendar>900000)&&Native.calendarSnapshot){
    if(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.READ_CALENDAR)){
     await request('/calendar/sync',JSON.parse(await Native.calendarSnapshot()));lastCalendar=Date.now();

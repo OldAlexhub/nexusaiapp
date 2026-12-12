@@ -20,6 +20,7 @@ object RecorderQuietHours {
   }
 
   fun settingsChanged(context: Context) {
+    NexusWidget.refresh(context)
     NexusRecorderService.instance?.refreshQuietHours()
     runCatching { WatchBridge.publish(context) }
   }

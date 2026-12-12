@@ -375,6 +375,7 @@ function Root() {
     <>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <NavigationContainer
+        linking={{prefixes:['nexuslife://widget'],config:{screens:{Main:{screens:{Today:'today',Conversations:'conversations',Companion:'ask',Memory:'memory',Insights:'insights'}},Recorder:'record',Agenda:'agenda',Settings:'settings'}}}}
         direction={state.language.startsWith('ar') ? 'rtl' : 'ltr'}
         ref={navigation}
         onStateChange={s=>setRootPage(s?.routes[s.index??0]?.name??'Main')}

@@ -92,6 +92,7 @@ class NexusRecorderService : Service() {
       NexusStore(context).cacheSet("recorder", next.toString())
       instance?.reconfigure(next)
       runCatching { WatchBridge.publish(context) }
+      NexusWidget.refresh(context)
       return next
     }
 
@@ -209,7 +210,7 @@ class NexusRecorderService : Service() {
   private var lastLevelEvent = 0L
   private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
   private val timeFormat = SimpleDateFormat("HHmmss", Locale.US)
-  private val tick = object : Runnable { override fun run() { refreshNotification();runCatching{WatchBridge.publish(this@NexusRecorderService)}; main.postDelayed(this, 30_000) } }
+  private val tick = object : Runnable { override fun run() { refreshNotification();NexusWidget.refresh(this@NexusRecorderService);runCatching{WatchBridge.publish(this@NexusRecorderService)}; main.postDelayed(this, 30_000) } }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -309,6 +310,7 @@ class NexusRecorderService : Service() {
       if (config(this).optBoolean("enabled")) notifyResume(this)
     }
     main.removeCallbacks(tick)
+    NexusWidget.refresh(this)
     super.onDestroy()
   }
 
@@ -531,7 +533,7 @@ class NexusRecorderService : Service() {
       .put("playbackActive",playbackActive)
   }
 
-  private fun emit(event: JSONObject) { listener?.let { l -> runCatching { l(event.toString()) } } }
+  private fun emit(event: JSONObject) { listener?.let { l -> runCatching { l(event.toString()) } };if(event.optString("type") in listOf("state","chunk"))NexusWidget.refresh(this) }
 
   private fun refreshNotification() {
     if (instance == null) return
