@@ -2,6 +2,21 @@ import { z } from 'zod';
 
 export const destinations = ['Today', 'Conversations', 'Ask', 'Memory', 'Insights'] as const;
 export const activeModules = ['memory', 'meetings', 'projects', 'assistant'] as const;
+export const memoryAutomationSchema = z.object({
+  state: z.enum(['paused','privacy','processing','waiting','ready']),
+  pendingConversations: z.number().int().nonnegative(),
+  savedMemories: z.number().int().nonnegative(),
+  lastSavedAt: z.string().nullable(),
+  recallEnabled: z.boolean(),
+});
+export type MemoryAutomation = z.infer<typeof memoryAutomationSchema>;
+export const memoryAutomationCopy = {
+  paused: {title:['Automatic memory is paused','الذاكرة التلقائية متوقفة'],body:['Saved memories stay on your server. Resume automatic analysis in Settings to remember new conversations.','تبقى الذكريات المحفوظة على خادمك. استأنف التحليل التلقائي في الإعدادات لتذكر المحادثات الجديدة.']},
+  privacy: {title:['Waiting for privacy setup','بانتظار إعداد الخصوصية'],body:['Choose which conversations ChatGPT may process in Settings once. Useful memories are then saved automatically.','اختر مرة واحدة في الإعدادات المحادثات التي يمكن لـ ChatGPT معالجتها. بعدها تُحفظ الذكريات المفيدة تلقائيًا.']},
+  processing: {title:['Saving memories automatically','جارٍ حفظ الذكريات تلقائيًا'],body:['Nexus is processing your conversations. Memories appear here with their sources, without adding or approving each one.','يعالج نيكسس محادثاتك. تظهر الذكريات هنا مع مصادرها دون الحاجة لإضافة أو تأكيد كل واحدة.']},
+  waiting: {title:['Conversations waiting to be processed','محادثات بانتظار المعالجة'],body:['Nexus will save useful memories when processing resumes on your phone. No manual entry or approval is needed.','سيحفظ نيكسس الذكريات المفيدة عند استئناف المعالجة على هاتفك. لا حاجة للإدخال أو التأكيد اليدوي.']},
+  ready: {title:['Automatic memory is on','الذاكرة التلقائية مفعّلة'],body:['Useful memories from authorized conversations are saved on your private server after processing. Nothing to add or approve.','تُحفظ الذكريات المفيدة من المحادثات المصرح بها على خادمك الخاص بعد المعالجة. لا حاجة لإضافة أو تأكيد أي شيء.']},
+} as const;
 export const memoryKinds = ['fact','preference','event','person','relationship','decision','commitment','instruction','idea','project','knowledge','goal','lesson','issue'] as const;
 export const evidenceSchema = z.object({partId:z.uuid(),quote:z.string().trim().min(3).max(2000),timestamp:z.string().datetime({offset:true}).optional()}).strict();
 export const insightSchema = z.object({

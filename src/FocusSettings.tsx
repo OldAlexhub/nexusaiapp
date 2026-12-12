@@ -192,8 +192,8 @@ export function FocusSettings({ navigation }: any) {
               [
                 'automaticAnalysis',
                 t(
-                  'Automatically analyze authorized conversations',
-                  'تحليل المحادثات المصرح بها تلقائيًا',
+                  'Automatically save memories from authorized conversations',
+                  'حفظ الذكريات من المحادثات المصرح بها تلقائيًا',
                 ),
               ],
               [

@@ -219,7 +219,7 @@ export function MemoryDetailScreen({ route, navigation }: any) {
               title={
                 m.status === 'confirmed'
                   ? t('Mark as unverified', 'تحديد كغير مؤكدة')
-                  : t('Confirm this memory', 'تأكيد هذه الذكرى')
+                  : t('Mark accurate (optional)', 'تحديد كدقيقة (اختياري)')
               }
               onPress={() =>
                 change({
@@ -227,6 +227,9 @@ export function MemoryDetailScreen({ route, navigation }: any) {
                 })
               }
             />
+            <Body muted>{m.status === 'needs_review'
+              ? t('The source changed. This memory stays out of Ask until corrected.','تغير المصدر. لن تُستخدم هذه الذكرى في المحادثات حتى تصحيحها.')
+              : t('Already saved. Marking it accurate is optional; it is not required for recall when allowed by your privacy settings.','محفوظة بالفعل. تأكيد دقتها اختياري ولا يلزم لاسترجاعها عندما تسمح إعدادات الخصوصية.')}</Body>
             <Title>{t('Evidence', 'الأدلة')}</Title>
             {m.sources?.map((s: any) => (
               <Card key={s.id}>

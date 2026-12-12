@@ -543,14 +543,14 @@ export const preferencesSchema = z
     quietEnd: timeOnly.default("07:00"),
     dailyNotificationLimit: z.number().int().min(0).max(50).default(6),
     aiClassifications: z.array(z.enum(classifications)).default([]),
-    automaticAnalysis: z.boolean().default(false),
+    automaticAnalysis: z.boolean().default(true),
     calendarSync: z.boolean().default(false),
   watchPreview: z.boolean().default(false),
     companionMemory: z.boolean().default(true),
     proactiveBriefing: z.boolean().default(true),
     autoOrganizeImports: z.boolean().default(true),
     backgroundCompanion: z.boolean().default(true),
-    aiModules: z.array(z.enum(modules)).default([]),
+    aiModules: z.array(z.enum(modules)).default(['memory','meetings','projects','assistant']),
     todayModules: z.array(z.enum(modules)).default(['memory','meetings','projects','assistant']),
   })
   .strict();

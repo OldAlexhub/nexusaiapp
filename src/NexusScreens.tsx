@@ -1,4 +1,5 @@
 import {ConversationTools} from './ConversationTools';
+import {AutomaticMemory} from './AutomaticMemory';
 import React, { useState, useEffect,useRef } from 'react';
 import { View, Text, Pressable, ScrollView, Alert, Share } from 'react-native';
 import {
@@ -772,6 +773,7 @@ export function MemoryScreen({ navigation }: any) {
       initialPageParam:0,
       getNextPageParam:(p:any)=>p.nextOffset??undefined,
       queryKey: ['product-memory', query, kind,view,entity,topic],
+      refetchInterval: 15000,
       queryFn: ({pageParam}) =>
         read(
           `/product/memory?offset=${pageParam}&view=${view}&entity=${encodeURIComponent(entity)}&topic=${encodeURIComponent(topic)}&q=${encodeURIComponent(query)}${
@@ -795,21 +797,21 @@ export function MemoryScreen({ navigation }: any) {
   return (
     <Page>
       <NexusHeader
-        title={t('Your memory, connected.', 'ذكرياتك مترابطة.')}
+        title={t('Memory, handled for you.', 'ذاكرتك، دون مجهود منك.')}
         subtitle={t(
-          'Keep the meaning. Find it when you need it.',
-          'احتفظ بالمعنى. اعثر عليه وقتما تحتاج.',
+          'Nexus remembers. You can correct or delete anything, anytime.',
+          'نيكسس يتذكر. يمكنك تعديل أو حذف أي شيء في أي وقت.',
         )}
         navigation={navigation}
       />
+      <AutomaticMemory navigation={navigation}/>
       <Input
-        label={t('What would you like to remember?', 'ما الذي تريد تذكره؟')}
+        label={t('Search your memories', 'ابحث في ذكرياتك')}
         value={query}
         onChangeText={setQuery}
       />
       <Select label={t('People','الأشخاص')} value={entity} onChange={setEntity} options={[{value:'',label:t('Everyone','الجميع')},...(facets.data?.people??[]).map((p:any)=>({value:p.name,label:p.name+' · '+p.count}))]}/>
       <Select label={t('Topics','الموضوعات')} value={topic} onChange={setTopic} options={[{value:'',label:t('Every topic','كل الموضوعات')},...(facets.data?.topics??[]).map((p:any)=>({value:p.name,label:p.name+' · '+p.count}))]}/>
-      <Button secondary title={t('Add a memory','\u0625\u0636\u0627\u0641\u0629 \u0630\u0643\u0631\u0649')} onPress={()=>navigation.navigate('MemoryDetail',{})}/>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{[['active',t('Active','\u0627\u0644\u0646\u0634\u0637\u0629')],['review',t('Review','\u0645\u0631\u0627\u062c\u0639\u0629')],['excluded',t('Excluded','\u0627\u0644\u0645\u0633\u062a\u0628\u0639\u062f\u0629')],['archived',t('Archive','\u0627\u0644\u0623\u0631\u0634\u064a\u0641')]].map(([id,label])=><Button key={id} secondary title={(view===id?'\u2713 ':'')+label} onPress={()=>setView(id)}/>)}</View>
       <ScrollView
         horizontal
@@ -851,6 +853,7 @@ export function MemoryScreen({ navigation }: any) {
           }}
         >
           <Tag text={m.kind} />
+          {m.source_conversation_id && m.status === 'unverified' && <Body muted>{t('Saved automatically · linked to its source','حُفظت تلقائيًا · مرتبطة بمصدرها')}</Body>}
           <Pressable accessibilityRole="button" onPress={()=>navigation.navigate('MemoryDetail',{id:m.id})}><Title>{m.title}</Title></Pressable>
           <Body muted>{m.content}</Body>
           <Pressable
@@ -866,15 +869,6 @@ export function MemoryScreen({ navigation }: any) {
             </Text>
           </Pressable>
           <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Button
-              secondary
-              title={
-                m.status === 'confirmed'
-                  ? t('Confirmed', 'مؤكد')
-                  : t('Confirm', 'تأكيد')
-              }
-              onPress={() => update(m, { status: 'confirmed' })}
-            />
             <Button
               secondary
               title={t('Exclude from AI', 'استبعاد من الذكاء الاصطناعي')}
@@ -894,6 +888,7 @@ export function MemoryScreen({ navigation }: any) {
         />
       )}
       {q.hasNextPage&&<Button secondary busy={q.isFetchingNextPage} title={t('Load more memories','\u062a\u062d\u0645\u064a\u0644 \u0630\u0643\u0631\u064a\u0627\u062a \u0623\u062e\u0631\u0649')} onPress={()=>q.fetchNextPage()}/>}
+      <Button secondary title={t('Write a note (optional)','كتابة ملاحظة (اختياري)')} onPress={()=>navigation.navigate('MemoryDetail',{})}/>
       <Button
         secondary
         title={t('Saved records & commitments', 'السجلات والالتزامات المحفوظة')}
