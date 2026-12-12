@@ -1,4 +1,6 @@
 import { AppState } from 'react-native';
+import {onPrivacyChange} from './privacyCache';
+import {wakeAI} from './aiWake';
 import { create } from 'zustand';
 import { Native, cached, saveCache } from './native';
 import { request, read, ApiError } from './services';
@@ -56,12 +58,14 @@ export const useCompanion = create<{
   threadTitle: string;
   threads: CompanionThread[];
   threadsSupported: boolean;
+  nextBefore: string|null;
 }>(() => ({
   threadId: null,
   threadDraft: false,
   threadTitle: '',
   threads: [],
   threadsSupported: false,
+  nextBefore:null,
   items: [],
   busy: false,
   phase: '',
@@ -74,6 +78,7 @@ export const useCompanion = create<{
   draft: '',
 }));
 let working: Promise<void> | null = null;
+onPrivacyChange(()=>useCompanion.setState({items:[],partial:'',loaded:false,nextBefore:null}));
 let saving: Promise<unknown> = Promise.resolve();
 async function changeQueue(work: (items: Pending[]) => Pending[]) {
   const next = saving.then(async () => {
@@ -93,8 +98,6 @@ function phase(value: string) {
   const id = useCompanion.getState().activeId;
   if (id) patch(id, { phase: value });
 }
-// A chat left quiet this long is finished; opening the app starts a new one.
-const FRESH_CHAT_MS = 3 * 60 * 60 * 1000;
 const waitingStatus = (status: string) => ['queued', 'processing', 'waiting'].includes(status);
 let threadsAt = 0;
 export async function refreshThreads() {
@@ -108,12 +111,14 @@ export async function refreshThreads() {
 }
 export async function newCompanionThread() {
   const id = await Native.uuid();
-  useCompanion.setState({ threadId: id, threadDraft: true, threadTitle: '', items: [], error: '' });
+  useCompanion.setState({ threadId: id, threadDraft: true, threadTitle: '', items: [], error: '',nextBefore:null });
+  await saveCache("selected-thread",id);
   return id;
 }
 export async function openCompanionThread(id: string) {
   const known = useCompanion.getState().threads.find(t => t.id === id);
-  useCompanion.setState({ threadId: id, threadDraft: false, threadTitle: known?.title ?? '', items: [], loaded: false });
+  useCompanion.setState({ threadId: id, threadDraft: false, threadTitle: known?.title ?? '', items: [], loaded: false,nextBefore:null });
+  await saveCache("selected-thread",id);
   await refreshCompanion();
 }
 export async function archiveCompanionThread(id: string) {
@@ -127,13 +132,7 @@ export async function renameCompanionThread(id: string, title: string) {
   await refreshThreads();
 }
 // When the app returns after a long quiet spell, the next refresh picks a fresh chat.
-export function freshenCompanion() {
-  const s = useCompanion.getState();
-  if (!s.threadsSupported || s.threadDraft || !s.threadId) return;
-  const last = Math.max(0, ...s.items.map(r => Date.parse(r.created_at) || 0));
-  if (s.items.some(r => waitingStatus(r.status)) || Date.now() - last < FRESH_CHAT_MS) return;
-  useCompanion.setState({ threadId: null, threadTitle: '' });
-}
+export function freshenCompanion() { /* Selection changes only on an explicit user action. */ }
 // Starts a new chat for a topic opened from elsewhere in the app.
 export async function startCompanion(prompt: string, sourceRecordId?: string) {
   if (useCompanion.getState().threadsSupported) await newCompanionThread();
@@ -141,11 +140,12 @@ export async function startCompanion(prompt: string, sourceRecordId?: string) {
 }
 export async function refreshCompanion() {
   try {
-    const provider = await read('/ai/provider');
-    useCompanion.setState({ authorized: provider.ready === true });
+    const accounts = JSON.parse(await Native.chatAccounts());
+    useCompanion.setState({ authorized: accounts.accounts?.some((a: any) => a.active && a.authorized) === true });
+    if (!useCompanion.getState().threadId) { const selected = await cached<string>('selected-thread'); if (selected) useCompanion.setState({threadId:selected}); }
     let { threadId, threadDraft } = useCompanion.getState();
     const started = threadId;
-    let history: { items: CompanionRun[]; thread?: any } = { items: [], thread: null };
+    let history: { items: CompanionRun[]; thread?: any;nextBefore?:string|null } = { items: [], thread: null };
     if (!threadDraft) {
       try {
         history = await read(`/companion/runs${threadId ? `?thread=${threadId}` : ''}`);
@@ -165,8 +165,7 @@ export async function refreshCompanion() {
     const supported = threadDraft || 'thread' in history;
     if (supported && !threadId) {
       const latest = history.thread;
-      const fresh = latest && (Date.now() - Date.parse(latest.updated_at) < FRESH_CHAT_MS ||
-        history.items.some(r => waitingStatus(r.status)));
+      const fresh = !!latest;
       if (fresh) threadId = latest.id;
       else {
         threadId = await Native.uuid();
@@ -196,15 +195,22 @@ export async function refreshCompanion() {
         });
     // The owner switched chats while this was loading.
     if (useCompanion.getState().threadId !== started) return;
-    useCompanion.setState(s => ({ items, loaded: true, error: '',
+    useCompanion.setState(s => {const older=s.items.filter(old=>s.threadId===threadId&&items.length&&['completed','undone'].includes(old.status)&&old.created_at<=items[0].created_at&&!items.some(item=>item.id===old.id));return ({ items:[...older,...items], loaded: true, error: '',
+      nextBefore:older.length?s.nextBefore:history.nextBefore??null,
       threadId, threadDraft, threadsSupported: supported || s.threadsSupported,
       threadTitle: history.thread?.title ?? (threadDraft ? '' : s.threadTitle),
       revision: s.revision + (items.some(r => ['completed', 'undone'].includes(r.status) &&
         s.items.find(old => old.id === r.id)?.status !== r.status) ? 1 : 0),
-    }));
+    });});
   } catch (e: any) {
     useCompanion.setState({ error: e.message, loaded: true });
   }
+}
+export async function loadOlderCompanion(){
+ const {threadId,nextBefore,items}=useCompanion.getState();if(!threadId||!nextBefore)return;
+ const page=await read('/companion/runs?thread='+threadId+'&before='+encodeURIComponent(nextBefore));
+ if(useCompanion.getState().threadId!==threadId)return;
+ useCompanion.setState(current=>({items:[...page.items.filter((r:CompanionRun)=>!current.items.some(old=>old.id===r.id)),...current.items],nextBefore:page.nextBefore??null}));
 }
 export async function sendCompanion(prompt: string, sourceRecordId?: string) {
   const text = prompt.trim();
@@ -236,7 +242,8 @@ export async function sendCompanion(prompt: string, sourceRecordId?: string) {
       },
     ],
   }));
-  void processCompanion();
+  void processCompanion().then(wakeAI);
+  if(threadIdForRun) await saveCache('selected-thread',threadIdForRun);
   return id;
 }
 export async function retryCompanion(run: CompanionRun) {
@@ -285,7 +292,7 @@ async function runOne(p: Pending) {
   // The durable server queue now owns this request, including retries after shutdown.
   await changeQueue(q => q.filter(v => v.id !== p.id));
   if (p.threadId) void refreshThreads();
-  patch(p.id, { ...run, phase: ['completed', 'undone'].includes(run.status) ? run.phase : 'Nexus LLM is preparing your answer' });
+  patch(p.id, { ...run, phase: ['completed', 'undone'].includes(run.status) ? run.phase : 'Waiting for your phone' });
   useCompanion.setState(s => ({ revision: s.revision + 1 }));
 }
 export function processCompanion(background = false) {

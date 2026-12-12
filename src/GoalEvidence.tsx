@@ -1,0 +1,26 @@
+import React,{useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {Body,Title,Input,Button,Card,useT,ErrorBox} from './ui';
+import {read} from './services';
+export function GoalEvidence({draft,onChange}:{draft:any;onChange:(v:any)=>void}){
+ const t=useT(),d=draft.details??{},[term,setTerm]=useState(''),[links,setLinks]=useState(false);
+ const q=useQuery({queryKey:['goal-evidence',term],enabled:links,queryFn:async()=>{const [c,m]=await Promise.all([read('/product/conversations?q='+encodeURIComponent(term)),read('/product/memory?kind=decision&q='+encodeURIComponent(term))]);return {conversations:c.items,decisions:m.items};}});
+ const set=(key:string,value:any)=>onChange({...draft,details:{...d,[key]:value}});
+ const toggle=(key:string,id:string)=>set(key,(d[key]??[]).includes(id)?d[key].filter((v:string)=>v!==id):[...(d[key]??[]),id]);
+ return <><Title>{t('Evidence of progress','أدلة التقدم')}</Title>{[['category','Category','الفئة'],['progress','Progress description','وصف التقدم'],['obstacles','Obstacles','العوائق'],['nextAction','Next action','الخطوة التالية'],['unit','Measurement unit (optional)','وحدة القياس (اختيارية)'],['measurementNote','Measurement evidence / note','دليل القياس أو ملاحظة']].map(([key,en,ar])=><Input key={key} multiline={key!=='category'&&key!=='unit'} label={t(en,ar)} value={d[key]??''} onChangeText={v=>set(key,v)}/>)}
+ <Body muted>{t('Only enter measurements you have verified. Qualitative goals do not need numbers.','أدخل قياسات تحققت منها فقط. لا تحتاج الأهداف النوعية إلى أرقام.')}</Body>{[['baseline','Baseline','خط الأساس'],['target','Target measurement','القياس المستهدف'],['current','Current verified measurement','القياس الحالي المتحقق منه']].map(([key,en,ar])=><MeasurementInput key={key} label={t(en,ar)} value={d[key]===null||d[key]===undefined?'':String(d[key])} onChangeText={v=>{const value=v.trim()===''?null:Number(v);onChange({...draft,details:{...d,[key]:value,...(key==='current'?{verifiedAt:value===null?null:new Date().toISOString()}: {})}});}}/>)}
+ <Title>{t('Privacy','الخصوصية')}</Title>{['personal','professional','restricted'].map(v=><Button key={v} secondary title={(draft.classification===v?'✓ ':'')+v} onPress={()=>onChange({...draft,classification:v})}/>)}
+ <Button secondary title={t('Link conversations and decisions','ربط المحادثات والقرارات')} onPress={()=>setLinks(!links)}/>{links&&<Card><Input label={t('Find related evidence','ابحث عن أدلة مرتبطة')} value={term} onChangeText={setTerm}/><ErrorBox error={q.error}/>{q.data?.conversations.map((c:any)=><Button secondary key={c.id} title={((d.conversationIds??[]).includes(c.id)?'✓ ':'')+(c.title_override||c.report?.title||new Date(c.started_at).toLocaleString())} onPress={()=>toggle('conversationIds',c.id)}/>)}{q.data?.decisions.map((m:any)=><Button secondary key={m.id} title={((d.decisionIds??[]).includes(m.id)?'✓ ':'')+m.title} onPress={()=>toggle('decisionIds',m.id)}/>)}<Body muted>{(d.conversationIds?.length??0)+' '+t('conversations','محادثات')+' · '+(d.decisionIds?.length??0)+' '+t('decisions','قرارات')}</Body><Button secondary title={t('Clear evidence links','إزالة روابط الأدلة')} onPress={()=>onChange({...draft,details:{...d,conversationIds:[],decisionIds:[]}})}/></Card>}</>;
+}
+export function GoalProgress({goal:g,navigation}:any){
+ const t=useT(),[show,setShow]=useState(false),q=useQuery({queryKey:['goal-history',g.id],queryFn:()=>read('/product/goals/'+g.id+'/history'),enabled:show}),d=g.details??{};
+ return <>{d.category&&<Body muted>{d.category}</Body>}{d.progress&&<Body>{d.progress}</Body>}{d.current!==null&&d.current!==undefined&&<Body>{d.current} {d.unit} · {t('Verified','تم التحقق')} {d.verifiedAt?new Date(d.verifiedAt).toLocaleDateString():''}</Body>}{d.target!==null&&d.target!==undefined&&<Body muted>{t('Target','المستهدف')}: {d.target} {d.unit}</Body>}{d.obstacles&&<Body>{t('Obstacles','العوائق')}: {d.obstacles}</Body>}{d.nextAction&&<Body>{t('Next action','الخطوة التالية')}: {d.nextAction}</Body>}{d.conversationIds?.map((id:string,i:number)=><Button key={id} secondary title={t('Related conversation','محادثة مرتبطة')+' '+(i+1)} onPress={()=>navigation.navigate('ConversationDetail',{id})}/>)}{d.decisionIds?.map((id:string,i:number)=><Button key={id} secondary title={t('Related decision','قرار مرتبط')+' '+(i+1)} onPress={()=>navigation.navigate('MemoryDetail',{id})}/>)}<Button secondary title={t('Progress history','سجل التقدم')} onPress={()=>setShow(!show)}/>{show&&<><ErrorBox error={q.error}/>{q.data?.items?.map((v:any)=><Card key={v.id}><Body muted>{new Date(v.created_at).toLocaleString()}</Body><Body>{v.snapshot.details?.progress||v.snapshot.notes}</Body>{v.snapshot.details?.current!==null&&v.snapshot.details?.current!==undefined&&<Body>{v.snapshot.details.current} {v.snapshot.details.unit}</Body>}</Card>)}</>}</>;
+}
+
+function MeasurementInput({value,onChangeText,label}:{value:string;onChangeText:(v:string)=>void;label:string}){
+ const [text,setText]=useState(value);
+ return <Input label={label} value={text} keyboardType="numbers-and-punctuation" onChangeText={v=>{
+  if(!/^-?\d*\.?\d*$/.test(v))return;
+  setText(v);onChangeText(v===''||v==='-'||v==='.'||v==='-.'?'':v);
+ }}/>;
+}

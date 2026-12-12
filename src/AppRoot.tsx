@@ -1,6 +1,13 @@
+import {SearchScreen} from './SearchScreen';
+import {AgendaScreen} from './AgendaScreen';
+import {PlaybackBar} from './PlaybackBar';
+import {onPrivacyChange} from './privacyCache';
+import {GoalsScreen} from './GoalsScreen';
+import {MemoryDetailScreen} from './MemoryWorkbench';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
+  Text,
   ActivityIndicator,
   AppState,
   StatusBar,
@@ -17,7 +24,10 @@ import {
   DarkTheme,
   createNavigationContainerRef,
 } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import {
+  createBottomTabNavigator,
+  BottomTabBar,
+} from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   QueryClient,
@@ -29,14 +39,14 @@ import {
   Home,
   Bookmark,
   Mic,
+  Sun,
+  AudioLines,
+  Brain,
+  ChartNoAxesCombined,
 } from 'lucide-react-native';
 import { Native, nativeEvents, cached } from './native';
 import { useApp } from './state';
-import {
-  synchronize,
-  refreshGeography,
-  reconnectPersonal,
-} from './services';
+import { synchronize, reconnectPersonal } from './services';
 import {
   Page,
   Heading,
@@ -48,22 +58,29 @@ import {
   useColors,
   useT,
 } from './ui';
-import { CompanionScreen } from './CompanionScreen';
+import { AskScreen } from './AskScreen';
 import { SavedScreen, SavedDetailScreen, MeetingImportScreen } from './Saved';
-import { PrayerScreen } from './Prayer';
-import { WorshipScreen } from './Worship';
-import { SettingsScreen, SyncScreen } from './Settings';
+
+import { SyncScreen } from './Settings';
+import { FocusSettings } from './FocusSettings';
+import { processAI } from './inference';
+import {syncDeviceIntelligence} from './deviceIntelligence';
 import { RemindersScreen } from './Reminders';
 import { ReportsScreen } from './Reports';
-import { LearningScreen, ReviewScreen } from './Learning';
-import { QuranScreen } from './Quran';
+
 import { RecorderScreen } from './RecorderScreen';
-import { MomentsScreen } from './Moments';
 import { freshenCompanion, resumeCompanion, useCompanion } from './companion';
 import { ensureRecorder, refreshRecorder, subscribeRecorder } from './recorder';
-import { HomeScreen } from './HomeScreen';
-import { refreshAutopilot } from './autopilot';
-import { AutopilotScreen } from './AutopilotScreen';
+import {
+  TodayScreen,
+  ConversationsScreen,
+  ConversationDetailScreen,
+  MemoryScreen,
+  InsightsScreen,
+  ActivityScreen,
+} from './NexusScreens';
+import { RecordingDock } from './RecordingDock';
+
 import {
   queueMeeting,
   pendingMeetings,
@@ -72,6 +89,7 @@ import {
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
 });
+onPrivacyChange(()=>{void client.resetQueries();});
 const Tabs = createBottomTabNavigator(),
   Stack = createNativeStackNavigator();
 const navigation = createNavigationContainerRef<any>();
@@ -100,8 +118,8 @@ function PersonalConnection() {
         <Mic size={40} color={c.primary} />
       </View>
       <Heading
-        title={'Your life.\nA little lighter.'}
-        subtitle="Your always-on companion for your phone and watch."
+        title={'Listen. Understand.\nRemember. Act.'}
+        subtitle="Your conversations. Your private memory."
       />
       <Card>
         <Title>{busy ? 'Opening your space…' : 'Your Nexus space'}</Title>
@@ -130,6 +148,12 @@ export function TabScreens() {
   return (
     <Tabs.Navigator
       initialRouteName="Today"
+      tabBar={props => (
+        <>
+          <RecordingDock onOpen={() => props.navigation.navigate('Recorder')} />
+          <BottomTabBar {...props} />
+        </>
+      )}
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
@@ -143,22 +167,63 @@ export function TabScreens() {
           height: 64 * Math.max(1, Math.min(fontScale, 1.5)) + insets.bottom,
           paddingBottom: insets.bottom,
         },
-        tabBarLabelStyle: { fontSize: 12, lineHeight: 18, fontWeight: '600' },
-        tabBarItemStyle: { paddingVertical: 5, marginHorizontal: 4, marginTop: 4, borderRadius: 16, overflow: 'hidden' },
+        tabBarLabel:({color,children})=><Text adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.1} numberOfLines={1} ellipsizeMode="tail" style={{color,fontSize:10,fontWeight:'600',textAlign:'center',maxWidth:'100%',overflow:'hidden'}}>{children}</Text>,
+        tabBarLabelStyle: { fontSize: 10, lineHeight: 18, fontWeight: '600' },
+        tabBarItemStyle: {
+          paddingVertical: 5,
+          marginHorizontal: 1,
+          marginTop: 4,
+          borderRadius: 16,
+          overflow: 'hidden',
+        },
       }}
     >
-      <Tabs.Screen name="Today" component={HomeScreen} options={{
-        title: t('Home', 'الرئيسية'), tabBarIcon: ({ color, size }) => <Home color={color} size={size} />,
-      }} />
-      <Tabs.Screen name="Recorder" component={RecorderScreen} options={{
-        title: t('Record', 'التسجيل'), tabBarIcon: ({ color, size }) => <Mic color={color} size={size} />,
-      }} />
-      <Tabs.Screen name="Companion" component={CompanionScreen} options={{
-        title: t('Ask', 'اسأل'), tabBarIcon: ({ color, size }) => <Sparkles color={color} size={size} />,
-      }} />
-      <Tabs.Screen name="Saved" component={SavedScreen} options={{
-        title: t('Saved', 'المحفوظات'), tabBarIcon: ({ color, size }) => <Bookmark color={color} size={size} />,
-      }} />
+      <Tabs.Screen
+        name="Today"
+        component={TodayScreen}
+        options={{
+          title: t('Today', 'اليوم'),
+          tabBarIcon: ({ color, size }) => <Sun color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="Conversations"
+        component={ConversationsScreen}
+        options={{
+          title: t('Conversations', 'المحادثات'),
+          tabBarIcon: ({ color, size }) => (
+            <AudioLines color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="Companion"
+        component={AskScreen}
+        options={{
+          title: t('Ask', 'اسأل'),
+          tabBarIcon: ({ color, size }) => (
+            <Sparkles color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="Memory"
+        component={MemoryScreen}
+        options={{
+          title: t('Memory', 'الذاكرة'),
+          tabBarIcon: ({ color, size }) => <Brain color={color} size={size} />,
+        }}
+      />
+      <Tabs.Screen
+        name="Insights"
+        component={InsightsScreen}
+        options={{
+          title: t('Insights', 'الرؤى'),
+          tabBarIcon: ({ color, size }) => (
+            <ChartNoAxesCombined color={color} size={size} />
+          ),
+        }}
+      />
     </Tabs.Navigator>
   );
 }
@@ -167,21 +232,25 @@ function Root() {
     c = useColors(),
     cache = useQueryClient(),
     [share, setShare] = useState<any>(null),
+    [rootPage,setRootPage]=useState('Main'),
     [linkError, setLinkError] = useState('');
   const setApp = useApp(s => s.set);
   const ownerId = state.session?.ownerId;
-  const pair = useCallback(async (url: string | null | undefined) => {
-    if (!url?.startsWith('nexuslife://pair?')) return;
-    try {
-      const token = /[?&]token=([a-f0-9]{64})(?:&|$)/.exec(url)?.[1];
-      if (!token) throw new Error('This phone pairing link is invalid.');
-      const session = JSON.parse(await Native.connectPersonal(token));
-      setApp({ session });
-      setLinkError('');
-    } catch (e: any) {
-      setLinkError(e.message);
-    }
-  }, [setApp]);
+  const pair = useCallback(
+    async (url: string | null | undefined) => {
+      if (!url?.startsWith('nexuslife://pair?')) return;
+      try {
+        const token = /[?&]token=([a-f0-9]{64})(?:&|$)/.exec(url)?.[1];
+        if (!token) throw new Error('This phone pairing link is invalid.');
+        const session = JSON.parse(await Native.connectPersonal(token));
+        setApp({ session });
+        setLinkError('');
+      } catch (e: any) {
+        setLinkError(e.message);
+      }
+    },
+    [setApp],
+  );
   useEffect(() => {
     void (async () => {
       try {
@@ -218,7 +287,8 @@ function Root() {
     const unsubscribeRecorder = subscribeRecorder();
     void refreshRecorder().catch(() => {});
     const recorderTimer = setInterval(() => {
-      if (AppState.currentState === 'active') void refreshRecorder().catch(() => {});
+      if (AppState.currentState === 'active')
+        void refreshRecorder().catch(() => {});
     }, 5000);
     async function accept(raw: string) {
       try {
@@ -238,14 +308,15 @@ function Root() {
     const resume = async () => {
       void ensureRecorder().catch(() => {});
       await synchronize().catch(() => {});
-      await refreshGeography().catch(() => {});
-      await refreshAutopilot().catch(() => {});
+
       if (!disposed) cache.invalidateQueries();
       const raw = await Native.consumeShare().catch(() => null);
       if (raw) await accept(raw);
       await processMeetingInbox().catch(() => {});
       freshenCompanion();
       await resumeCompanion();
+      void syncDeviceIntelligence().catch(()=>{});
+      void processAI();
     };
     void resume();
     const app = AppState.addEventListener('change', status => {
@@ -258,7 +329,11 @@ function Root() {
       if (AppState.currentState === 'active') {
         void processMeetingInbox()
           .catch(() => {})
-          .then(() => resumeCompanion());
+          .then(async () => {
+            await resumeCompanion();
+            void syncDeviceIntelligence().catch(()=>{});
+            void processAI();
+          });
       }
     }, 5000);
     return () => {
@@ -295,13 +370,14 @@ function Root() {
         ) : null}
       </>
     );
-  const theme = c.bg === '#121E20' ? DarkTheme : DefaultTheme;
+  const theme = c.bg === '#101114' ? DarkTheme : DefaultTheme;
   return (
     <>
       <StatusBar barStyle={theme.dark ? 'light-content' : 'dark-content'} />
       <NavigationContainer
         direction={state.language.startsWith('ar') ? 'rtl' : 'ltr'}
         ref={navigation}
+        onStateChange={s=>setRootPage(s?.routes[s.index??0]?.name??'Main')}
         onReady={() => {
           if (share) {
             navigation.navigate('MeetingImport', { shared: share });
@@ -320,7 +396,7 @@ function Root() {
           },
         }}
       >
-        <Stack.Navigator
+        <View style={{flex:1}}><Stack.Navigator
           screenOptions={{
             headerTintColor: c.text,
             headerStyle: { backgroundColor: c.surface },
@@ -344,15 +420,32 @@ function Root() {
             component={MeetingImportScreen}
             options={{ title: 'Import a transcript' }}
           />
-          <Stack.Screen name="Prayer" component={PrayerScreen} />
           <Stack.Screen
-            name="Worship"
-            component={WorshipScreen}
-            options={{ title: 'Duaa & dhikr' }}
+            name="Saved"
+            component={SavedScreen}
+            options={{ title: 'Saved records' }}
           />
-          <Stack.Screen name="Settings" component={SettingsScreen} />
-          <Stack.Screen name="Autopilot" component={AutopilotScreen} />
-          <Stack.Screen name="Moments" component={MomentsScreen} />
+          <Stack.Screen
+            name="Recorder"
+            component={RecorderScreen}
+            options={{ title: 'Recording & devices' }}
+          />
+          <Stack.Screen
+            name="ConversationDetail"
+            component={ConversationDetailScreen}
+            options={{ title: 'Conversation' }}
+          />
+          <Stack.Screen
+            name="Activity"
+            component={ActivityScreen}
+            options={{ title: 'Processing activity' }}
+          />
+          <Stack.Screen name="Goals" component={GoalsScreen} options={{title: "Projects & goals"}} />
+          <Stack.Screen name="MemoryDetail" component={MemoryDetailScreen} options={{title: "Memory"}} />
+          <Stack.Screen name="Settings" component={FocusSettings} />
+
+          <Stack.Screen name="Search" component={SearchScreen} />
+          <Stack.Screen name="Agenda" component={AgendaScreen} />
           <Stack.Screen
             name="Sync"
             component={SyncScreen}
@@ -360,10 +453,10 @@ function Root() {
           />
           <Stack.Screen name="Reminders" component={RemindersScreen} />
           <Stack.Screen name="Reports" component={ReportsScreen} />
-          <Stack.Screen name="Learning" component={LearningScreen} />
-          <Stack.Screen name="Review" component={ReviewScreen} />
-          <Stack.Screen name="Quran" component={QuranScreen} />
         </Stack.Navigator>
+        <PlaybackBar/>
+        {rootPage!=='Main'&&rootPage!=='Recorder'&&<RecordingDock onOpen={()=>navigation.navigate('Recorder')}/>}
+        </View>
       </NavigationContainer>
     </>
   );

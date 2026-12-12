@@ -29,10 +29,8 @@ object NexusAutopilot {
  fun isLocal(id:String)=id.startsWith(PREFIX)
  fun config(store:NexusStore):JSONObject=store.cacheGet("autopilot")?.let{runCatching{JSONObject(it)}.getOrNull()}?:JSONObject()
  private fun on(c:JSONObject,key:String)=c.optBoolean("enabled",true)&&c.optBoolean(key,true)
- fun replacesPreset(store:NexusStore,title:String):Boolean {
-  val c=config(store)
-  return when(title){"Friday reading and preparation"->on(c,"friday");in PRESET_TITLES->on(c,"morningEvening");else->false}
- }
+ fun replacesPreset(store:NexusStore,title:String):Boolean = false
+
 
  /** Replace one local group (worship or calendar) atomically: new/changed items are (re)armed, removed ones cancelled. */
  @Synchronized fun applyLocal(context:Context,store:NexusStore,group:String,items:JSONArray) {
@@ -60,7 +58,11 @@ object NexusAutopilot {
 
  /** Upcoming device-calendar events (all synced accounts) become phone/watch alerts plus an optional morning agenda. */
  fun refreshCalendar(context:Context) {
-  val store=NexusStore(context);val c=config(store)
+  val store=NexusStore(context)
+  applyLocal(context,store,"worship",JSONArray())
+  val preferences=store.cacheGet("/settings")?.let{runCatching{JSONObject(it).optJSONObject("preferences")}.getOrNull()}
+  val c=JSONObject().put("enabled",preferences?.optBoolean("calendarSync",false)==true).put("calendar",true).put("agenda",true)
+
   if(!on(c,"calendar")||!calendarAllowed(context)){applyLocal(context,store,"calendar",JSONArray());return}
   val lead=c.optInt("calendarLeadMinutes",10).coerceIn(0,120)
   val now=System.currentTimeMillis();val zone=TimeZone.getDefault()

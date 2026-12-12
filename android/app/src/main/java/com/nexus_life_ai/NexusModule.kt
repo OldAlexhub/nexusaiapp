@@ -57,6 +57,10 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun recorderResume(p:Promise)=run(p){NexusRecorderService.resume(ctx);true}
  @ReactMethod fun recorderEnsure(p:Promise)=run(p){NexusRecorderService.ensure(ctx,ctx.currentActivity!=null);runCatching{WatchBridge.publish(ctx)};true}
  @ReactMethod fun recorderStatus(p:Promise)=run(p){NexusRecorderService.status(ctx).toString()}
+ @ReactMethod fun calendarSnapshot(p:Promise)=run(p){NexusCalendar.snapshot(ctx).toString()}
+ @ReactMethod fun watchPublish(value:String,p:Promise)=run(p){require(value.length<60000);WatchBridge.publishIntelligence(ctx,JSONObject(value));true}
+ @ReactMethod fun watchRequests(p:Promise)=run(p){store.watchRequests().toString()}
+ @ReactMethod fun watchAck(id:String,p:Promise)=run(p){store.watchAck(id);true}
  @ReactMethod fun recorderConfigure(patch:String,p:Promise)=run(p){NexusRecorderService.configure(ctx,JSONObject(patch)).toString()}
  @ReactMethod fun recorderRecent(limit:Double,p:Promise)=run(p){NexusAudioQueue.get(ctx).recent(limit.toInt()).toString()}
  @ReactMethod fun recorderUploadNow(p:Promise)=run(p){NexusAudioQueue.get(ctx).retryRejected();AudioUploadWorker.schedule(ctx);true}
@@ -65,26 +69,53 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun watchInstallCancel(){WatchInstaller.cancelDiscovery()}
  @ReactMethod fun watchInstall(code:String,address:String,p:Promise)=run(p){WatchInstaller.install(ctx,code,address){emit("NexusWatchInstall",it.toString())}.toString()}
  private var player:android.media.MediaPlayer?=null
- /** Plays a chunk from the phone if it is still stored here, otherwise streams it from the server archive. */
+ private var playerReady=false
+ private var playingId:String?=null
+ private var playbackGeneration=0
+ private var playbackFocus:android.media.AudioFocusRequest?=null
+ private fun releasePlayback(){
+  playbackGeneration++;playerReady=false;playingId=null;player?.release();player=null
+  playbackFocus?.let{ctx.getSystemService(android.media.AudioManager::class.java).abandonAudioFocusRequest(it)};playbackFocus=null
+  NexusRecorderService.setPlayback(ctx,false)
+ }
  @ReactMethod fun playRecording(chunkId:String,offsetMs:Double,p:Promise){
   if(!chunkId.matches(Regex("[0-9a-f-]{36}"))){p.reject("PLAYBACK","Choose a recording");return}
   executor.execute{try{
    val local=NexusAudioQueue.get(ctx).localPath(chunkId)?.let{File(it)}?.takeIf{it.exists()}
    val session=if(local==null)JSONObject(store.secureGet("nexus_session")?:throw IllegalStateException("Connect to Nexus first")) else null
    Handler(Looper.getMainLooper()).post{try{
-    player?.release()
+    stopVoice();releasePlayback();val generation=playbackGeneration
+    val attributes=android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    val manager=ctx.getSystemService(android.media.AudioManager::class.java)
+    playbackFocus=android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener{focus->if(focus<0&&playerReady)runCatching{player?.pause()}}.build()
+    check(manager.requestAudioFocus(playbackFocus!!)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED){"Audio playback is unavailable while another app needs audio"}
+    NexusRecorderService.setPlayback(ctx,true);playingId=chunkId
     player=android.media.MediaPlayer().apply{
-     setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+     setAudioAttributes(attributes)
      if(local!=null)setDataSource(local.path) else setDataSource(ctx,Uri.parse(session!!.getString("baseUrl").trimEnd('/')+"/api/audio/chunks/$chunkId/audio"),mapOf("Authorization" to "Bearer "+session.getString("token"),"X-Nexus-Client" to "android"))
-     setOnPreparedListener{it.seekTo(offsetMs.toInt().coerceAtLeast(0));it.start();p.resolve(true)}
-     setOnErrorListener{_,what,_->p.reject("PLAYBACK","This recording could not be played ($what)");emit("NexusPlayback","{\"state\":\"error\"}");true}
-     setOnCompletionListener{emit("NexusPlayback","{\"state\":\"done\",\"id\":\"$chunkId\"}")}
+     setOnPreparedListener{prepared->
+      playerReady=true;prepared.seekTo(offsetMs.toInt().coerceIn(0,prepared.duration.coerceAtLeast(0)))
+      val deadline=System.currentTimeMillis()+2500
+      fun begin(){
+       if(generation!=playbackGeneration){p.reject("PLAYBACK","Playback cancelled");return}
+       if(NexusRecorderService.status(ctx).optBoolean("recording")){
+        if(System.currentTimeMillis()>deadline){releasePlayback();p.reject("PLAYBACK","The phone microphone did not pause in time");return}
+        Handler(Looper.getMainLooper()).postDelayed({begin()},40);return
+       }
+       prepared.start();p.resolve(true)
+      };begin()
+     }
+     setOnErrorListener{_,_,_->releasePlayback();p.reject("PLAYBACK","This recording could not be played");emit("NexusPlayback",JSONObject().put("state","error").toString());true}
+     setOnCompletionListener{releasePlayback();emit("NexusPlayback",JSONObject().put("state","done").put("id",chunkId).toString())}
      prepareAsync()
     }
-   }catch(e:Exception){p.reject("PLAYBACK",e.message)}}
+   }catch(e:Exception){releasePlayback();p.reject("PLAYBACK",e.message)}}
   }catch(e:Exception){p.reject("PLAYBACK",e.message)}}
  }
- @ReactMethod fun stopPlayback(p:Promise){Handler(Looper.getMainLooper()).post{player?.release();player=null;p.resolve(true)}}
+ @ReactMethod fun playbackStatus(p:Promise){Handler(Looper.getMainLooper()).post{try{p.resolve(JSONObject().put("id",playingId?:JSONObject.NULL).put("ready",playerReady).put("playing",playerReady&&player?.isPlaying==true).put("positionMs",if(playerReady)player?.currentPosition?:0 else 0).put("durationMs",if(playerReady)player?.duration?:0 else 0).toString())}catch(e:Exception){p.reject("PLAYBACK",e.message)}}}
+ @ReactMethod fun pausePlayback(paused:Boolean,p:Promise){Handler(Looper.getMainLooper()).post{try{check(playerReady){"Choose a recording first"};if(paused)player?.pause()else{check(playbackFocus!=null&&ctx.getSystemService(android.media.AudioManager::class.java).requestAudioFocus(playbackFocus!!)==android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED){"Another app needs audio"};player?.start()};p.resolve(true)}catch(e:Exception){p.reject("PLAYBACK",e.message)}}}
+ @ReactMethod fun seekPlayback(positionMs:Double,p:Promise){Handler(Looper.getMainLooper()).post{try{check(playerReady){"Choose a recording first"};player?.seekTo(positionMs.toInt().coerceIn(0,player!!.duration));p.resolve(true)}catch(e:Exception){p.reject("PLAYBACK",e.message)}}}
+ @ReactMethod fun stopPlayback(p:Promise){Handler(Looper.getMainLooper()).post{releasePlayback();p.resolve(true)}}
  @ReactMethod fun openAppSettings(){ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
  @ReactMethod fun chooseDateTime(initial:Double,withTime:Boolean,p:Promise){Handler(Looper.getMainLooper()).post{
   val activity=ctx.currentActivity;if(activity==null){p.reject("NO_ACTIVITY","Open the app to choose a date");return@post}
@@ -128,6 +159,7 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun setSession(value:String,p:Promise)=run(p){val s=JSONObject(value);val url=Uri.parse(s.getString("baseUrl"));require(url.scheme=="https"||(BuildConfig.DEBUG&&url.scheme=="http")){"Use HTTPS for your Nexus connection"};val old=store.secureGet("nexus_session")?.let{JSONObject(it)};if(old!=null&&old.optString("ownerId")!=s.optString("ownerId")){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache()};store.secureSet("nexus_session",value);NexusNotifications.enqueueSync(ctx);true}
  @ReactMethod fun signOut(p:Promise)=run(p){store.ensureSynced();NexusAudioQueue.get(ctx).requireUploaded();NexusRecorderService.stop(ctx);NexusNotifications.cancelAll(ctx,store);store.clearUserCache();true}
  @ReactMethod fun cacheGet(key:String,p:Promise)=run(p){store.cacheGet(key)}
+ @ReactMethod fun clearReadCache(p:Promise)=run(p){store.clearReadCache();NexusNotifications.cancelAll(ctx,store);true}
  @ReactMethod fun cacheSet(key:String,value:String,p:Promise)=run(p){store.cacheSet(key,value);if(key=="/settings")RecorderQuietHours.settingsChanged(ctx);true}
  @ReactMethod fun enqueue(value:String,p:Promise)=run(p){store.enqueue(value);true}
  @ReactMethod fun pending(p:Promise)=run(p){store.pending().toString()}
@@ -194,22 +226,49 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
   if(requestCode==4813){val p=dictation;dictation=null;p?.resolve(if(resultCode==Activity.RESULT_OK)data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.take(12000) else null);return}
   if(requestCode!=4812)return;val p=picker?:return;picker=null;if(resultCode!=Activity.RESULT_OK||data?.data==null){p.resolve(null);return};run(p){JSONObject().put("title","Imported transcript").put("filename","selected-transcript.txt").put("text",readText(data.data!!)).toString()}}
  override fun onNewIntent(intent:Intent){ctx.currentActivity?.intent=intent;try{readShared(intent)?.let{emit("NexusSharedText",it)}}catch(_:Exception){emit("NexusShareError","Unable to import this file. Choose a UTF-8 text transcript smaller than 500 KB.")}}
+ private var voiceGeneration=0
+ private var voicePromise:Promise?=null
+ private fun stopVoice(){
+  voiceGeneration++;tts?.stop();tts?.shutdown();tts=null
+  voicePromise?.resolve(false);voicePromise=null
+  if(player==null)releasePlayback()
+ }
  @ReactMethod fun speak(text:String,language:String,p:Promise){
   if(text.length>60000){p.reject("TEXT_TOO_LONG","Choose a shorter section to listen to");return}
-  Handler(Looper.getMainLooper()).post{tts?.stop();tts?.shutdown();tts=TextToSpeech(ctx){status->
-   if(status!=TextToSpeech.SUCCESS){p.reject("VOICE_UNAVAILABLE","Android text-to-speech is unavailable")}else{
-    val result=tts?.setLanguage(Locale.forLanguageTag(language))
-    if(result==TextToSpeech.LANG_MISSING_DATA||result==TextToSpeech.LANG_NOT_SUPPORTED)p.reject("VOICE_UNAVAILABLE","This language voice is not installed")else{
-     val chunks=text.chunked(minOf(3000,TextToSpeech.getMaxSpeechInputLength()-1))
-     var failed=false
-     chunks.forEachIndexed{index,part->if(tts?.speak(part,if(index==0)TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,null,"nexus-answer-$index")==TextToSpeech.ERROR)failed=true}
-     if(failed)p.reject("VOICE_UNAVAILABLE","Android could not read this text")else p.resolve(true)
-    }
-   }
-  }}
+  Handler(Looper.getMainLooper()).post{
+   stopVoice();releasePlayback();voicePromise=p;val generation=voiceGeneration
+   fun fail(message:String){if(generation==voiceGeneration){voicePromise?.reject("VOICE_UNAVAILABLE",message);voicePromise=null;stopVoice()}}
+   tts=TextToSpeech(ctx){status->Handler(Looper.getMainLooper()).post{
+    if(generation!=voiceGeneration)return@post
+    val engine=tts?:return@post
+    if(status!=TextToSpeech.SUCCESS){fail("Android text-to-speech is unavailable");return@post}
+    val locale=Locale.forLanguageTag(language)
+    val voice=engine.voices?.filter{!it.isNetworkConnectionRequired&&it.locale.language==locale.language&&!(it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)?:false)}?.maxByOrNull{it.quality}
+    if(voice==null||engine.setVoice(voice)==TextToSpeech.ERROR){fail("Install an offline voice for this language in Android settings");return@post}
+    val attributes=android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    engine.setAudioAttributes(attributes)
+    playbackFocus=android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener{if(it<0)Handler(Looper.getMainLooper()).post{stopVoice()}}.build()
+    if(ctx.getSystemService(android.media.AudioManager::class.java).requestAudioFocus(playbackFocus!!)!=android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED){fail("Another app needs audio");return@post}
+    val chunks=text.chunked(minOf(3000,TextToSpeech.getMaxSpeechInputLength()-1))
+    engine.setOnUtteranceProgressListener(object:android.speech.tts.UtteranceProgressListener(){
+     override fun onStart(id:String?){}
+     override fun onDone(id:String?){if(id=="nexus-answer-${chunks.lastIndex}")Handler(Looper.getMainLooper()).post{if(generation==voiceGeneration)stopVoice()}}
+     @Deprecated("Platform callback") override fun onError(id:String?){Handler(Looper.getMainLooper()).post{fail("Android could not read this text")}}
+    })
+    NexusRecorderService.setPlayback(ctx,true)
+    val deadline=System.currentTimeMillis()+2500
+    fun begin(){
+     if(generation!=voiceGeneration)return
+     if(NexusRecorderService.status(ctx).optBoolean("recording")){if(System.currentTimeMillis()>=deadline)fail("The microphone did not pause in time")else Handler(Looper.getMainLooper()).postDelayed({begin()},40);return}
+     for((index,part) in chunks.withIndex())if(engine.speak(part,if(index==0)TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,null,"nexus-answer-$index")==TextToSpeech.ERROR){fail("Android could not read this text");return}
+     voicePromise?.resolve(true);voicePromise=null
+     if(chunks.isEmpty())stopVoice()
+    };begin()
+   }}
+  }
  }
- @ReactMethod fun stopSpeech(p:Promise){Handler(Looper.getMainLooper()).post{tts?.stop();p.resolve(true)}}
- @ReactMethod fun stopSpeaking(){tts?.stop()}
+ @ReactMethod fun stopSpeech(p:Promise){Handler(Looper.getMainLooper()).post{stopVoice();p.resolve(true)}}
+ @ReactMethod fun stopSpeaking(){Handler(Looper.getMainLooper()).post{stopVoice()}}
  @ReactMethod fun chatAccounts(p:Promise)=run(p){chat.list().toString()}
  @ReactMethod fun chatAuthorize(clientId:String?,p:Promise)=run(p){chat.authorize(clientId).toString()}
  @ReactMethod fun chatSelect(clientId:String,p:Promise)=run(p){chat.select(clientId).toString()}
@@ -217,5 +276,5 @@ class NexusModule(private val ctx:ReactApplicationContext):ReactContextBaseJavaM
  @ReactMethod fun chatModels(p:Promise)=run(p){chat.models().toString()}
  @ReactMethod fun chatInfer(request:String,requestId:String,p:Promise)=run(p){chat.infer(JSONObject(request),{phase->emit("NexusChatProgress",JSONObject().put("requestId",requestId).put("phase",phase).toString())}){delta->emit("NexusChatDelta",JSONObject().put("requestId",requestId).put("delta",delta).toString())}.toString()}
  @ReactMethod fun chatCancel(){chat.cancel()}
- override fun invalidate(){NexusRecorderService.listener=null;player?.release();player=null;chat.cancel();tts?.stop();tts?.shutdown();ctx.removeActivityEventListener(this);executor.shutdownNow();super.invalidate()}
+ override fun invalidate(){NexusRecorderService.listener=null;stopVoice();releasePlayback();chat.cancel();tts?.stop();tts?.shutdown();ctx.removeActivityEventListener(this);executor.shutdownNow();super.invalidate()}
 }

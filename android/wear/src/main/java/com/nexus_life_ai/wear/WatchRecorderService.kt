@@ -59,6 +59,8 @@ class WatchRecorderService : Service() {
 
     @Volatile var instance: WatchRecorderService? = null
       private set
+    @Volatile private var playbackActive=false
+    fun setPlayback(context:Context,active:Boolean){playbackActive=active;instance?.wake()}
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences("nexus-watch", Context.MODE_PRIVATE)
     fun permitted(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -88,17 +90,21 @@ class WatchRecorderService : Service() {
       val p = prefs(context)
       if (!p.getBoolean("armed", false)) return "Off"
       if (!permitted(context)) return "Microphone permission needed"
+      if (playbackActive) return "Paused for spoken answer"
       val state = phoneState(context)
       val mode = state?.optString("watchMode", "follow") ?: "follow"
       if (mode == "off") return "Turned off in the phone app"
       val hours = quietHours(context) ?: return "Waiting for quiet hours from phone"
       if (hours.active()) return "Quiet hours"
       if (p.getLong("pausedUntil", 0) > System.currentTimeMillis()) return "Paused on the watch"
-      if (mode == "follow") {
+      if (mode == "follow" || mode == "smart") {
         if (state == null) return "Waiting for the phone app"
         if (!state.optBoolean("enabled")) return "Phone recorder is off"
         if (state.optLong("pausedUntil") > System.currentTimeMillis()) return "Phone recorder is paused"
       }
+      val fresh=state!=null&&System.currentTimeMillis()-state.optLong("at") in 0..120_000L
+      if(fresh&&state?.optBoolean("playbackActive")==true)return "Phone is playing audio"
+      if(mode=="smart"&&state!=null&&com.nexus_life_ai.audio.PhoneCoverage.clear(System.currentTimeMillis(),state.optLong("at"),state.optBoolean("recording"),state.optBoolean("silenced"),state.optDouble("noise",0.0),state.optDouble("level",-90.0),state.optBoolean("speaking")))return "Phone microphone has clear coverage"
       val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
       val level = battery?.let { it.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) * 100 / maxOf(1, it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)) } ?: 100
       val charging = (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
@@ -135,6 +141,7 @@ class WatchRecorderService : Service() {
       val app = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
       val status = JSONObject()
         .put("armed", p.getBoolean("armed", false)).put("running", s != null).put("recording", s?.recording == true)
+        .put("receivedPhoneCommandId",phoneState(context)?.optString("commandId")?:JSONObject.NULL)
         .put("reason", blocker(context) ?: JSONObject.NULL).put("pendingClips", pending).put("pendingBytes", pendingBytes(context))
         .put("lastClipAt", p.getLong("lastClipAt", 0)).put("clipsToday", p.getInt("clipsToday", 0))
         .put("battery", battery?.let { it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / maxOf(1, it.getIntExtra(BatteryManager.EXTRA_SCALE, 100)) } ?: -1)
@@ -305,7 +312,7 @@ class WatchRecorderService : Service() {
         main.post { publishStatus(this) }
         var frames = 0
         while (!stopping) {
-          if (schedule?.active() != false) break
+          if (schedule?.active() != false || playbackActive) break
           // A phone pause arrives as a wake-up; battery and storage are re-checked every 30 s.
           if (recheck || (frames % 1500 == 0 && frames > 0)) { recheck = false; if (blocker(this) != null) break }
           val n = record.read(frame, 0, FRAME)

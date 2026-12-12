@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -103,6 +106,17 @@ private const val ARM_EXTRA = "com.nexus_life_ai.ARM"
 
 class WatchMainActivity : ComponentActivity() {
   private var tick by mutableIntStateOf(0)
+  private var initialPage by mutableStateOf("today")
+  private var dictateKind="ask"
+  private val dictation=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+    val text=result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+    if(result.resultCode==RESULT_OK&&!text.isNullOrEmpty())WatchAssistant.submit(this,org.json.JSONObject().put("kind",dictateKind).put("text",text.take(4000)))
+    tick++
+  }
+  private fun dictate(kind:String){
+    dictateKind=kind
+    runCatching{dictation.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,WatchLanguage.language(this)).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT,if(kind=="ask")WatchLanguage.text(this,"Ask Nexus","اسأل نيكسس") else WatchLanguage.text(this,"Capture a thought","احفظ فكرة")))}.onFailure{WatchRecorderService.prefs(this).edit().putString("lastRequest","Voice input unavailable on this watch").apply();tick++}
+  }
   private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
     if (WatchRecorderService.permitted(this)) start() else tick++
   }
@@ -113,12 +127,15 @@ class WatchMainActivity : ComponentActivity() {
     val preferences = WatchRecorderService.prefs(this)
     if (savedInstanceState == null && !preferences.getBoolean("launchedBefore", false)) armFromPhone(intent)
     preferences.edit().putBoolean("launchedBefore", true).apply()
-    setContent { MaterialTheme { WatchScreen(tick, ::toggle, ::togglePause) } }
+    initialPage=intent?.getStringExtra("nexusPage")?:"today"
+    setContent { MaterialTheme(colors=MaterialTheme.colors.copy(primary=Color(0xFF6351E7),onPrimary=Color.White)) { CompositionLocalProvider(LocalLayoutDirection provides if(WatchLanguage.arabic(this))LayoutDirection.Rtl else LayoutDirection.Ltr){WatchHome(tick, initialPage,::toggle, ::togglePause,::dictate)} } }
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    initialPage=intent.getStringExtra("nexusPage")?:"today"
+    tick++
   }
 
   /**
@@ -137,6 +154,7 @@ class WatchMainActivity : ComponentActivity() {
     if (WatchRecorderService.armed(this) && WatchRecorderService.permitted(this) && WatchRecorderService.instance == null)
       runCatching { WatchRecorderService.arm(this) }
     WatchRecorderService.sendPending(this)
+    WatchAssistant.retry(this)
     runCatching { WatchRecorderService.publishStatus(this) }
     tick++
   }
@@ -160,8 +178,9 @@ class WatchMainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit) {
+fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit,onHome:()->Unit) {
   val context = LocalContext.current
+  fun t(en:String,ar:String)=WatchLanguage.text(context,en,ar)
   var state by remember { mutableStateOf(snapshot(context)) }
   var phoneConnected by remember { mutableStateOf<Boolean?>(null) }
   LaunchedEffect(tick) { while (true) { state = snapshot(context); delay(500) } }
@@ -193,22 +212,23 @@ private fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit) {
       verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       item { Text("Nexus", color = Grey, fontSize = 14.sp) }
+      item { Chip(onClick=onHome,label={Text(t("Today & Ask","اليوم واسأل"))},modifier=Modifier.fillMaxWidth()) }
       item {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(14.dp).background(color, CircleShape))
             Spacer(Modifier.width(8.dp))
-            Text(title, color = color, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(WatchLanguage.status(context,title), color = color, fontSize = 26.sp, fontWeight = FontWeight.Bold)
           }
           val why = state.reason?.takeIf { state.armed && !state.recording && it != "Off" }
-          if (why != null) Text(why, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+          if (why != null) Text(WatchLanguage.status(context,why), color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
         }
       }
       if (state.recording) item { LevelMeter(state) }
       item {
         Chip(
           onClick = onToggle,
-          label = { Text(if (state.armed) "Stop watch mic" else "Start watch mic", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+          label = { Text(if (state.armed) t("Stop watch mic","إيقاف ميكروفون الساعة") else t("Start watch mic","بدء ميكروفون الساعة"), fontSize = 17.sp, fontWeight = FontWeight.Bold) },
           colors = if (state.armed) ChipDefaults.chipColors(backgroundColor = Color(0xFF7F1D1D), contentColor = Color.White)
           else ChipDefaults.chipColors(backgroundColor = Green, contentColor = Color.Black),
           modifier = Modifier.fillMaxWidth(),
@@ -217,7 +237,7 @@ private fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit) {
       if (state.armed) item {
         Chip(
           onClick = onPause,
-          label = { Text(if (state.pausedHere) "Resume" else "Pause 15 min", fontSize = 17.sp) },
+          label = { Text(if (state.pausedHere) t("Resume","استئناف") else t("Pause 15 min","توقف ١٥ دقيقة"), fontSize = 17.sp) },
           colors = ChipDefaults.chipColors(backgroundColor = Color(0xFF374151), contentColor = Color.White),
           modifier = Modifier.fillMaxWidth(),
         )
@@ -227,27 +247,27 @@ private fun WatchScreen(tick: Int, onToggle: () -> Unit, onPause: () -> Unit) {
           Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Info("Phone", when (phoneConnected) { true -> "Connected"; false -> "Not connected"; null -> "Checking…" },
+          Info(t("Phone","الهاتف"), when (phoneConnected) { true -> t("Connected","متصل"); false -> t("Not connected","غير متصل"); null -> t("Checking…","جارٍ التحقق…") },
             when (phoneConnected) { true -> Green; false -> Red; null -> Grey })
           val now = System.currentTimeMillis()
-          Info("Phone recorder", when {
-            state.phoneEnabled == null -> "Not heard from yet"
-            state.phoneEnabled == false -> "Off"
-            state.phoneQuiet == null -> "Waiting for settings"
-            state.phoneQuiet == true -> "Quiet hours"
-            state.phonePausedUntil > now -> "Paused until " + DateFormat.getTimeFormat(context).format(Date(state.phonePausedUntil))
-            else -> "Recording"
+          Info(t("Last phone settings","آخر إعدادات الهاتف"), when {
+            state.phoneEnabled == null -> t("Not heard from yet","لم تصل بعد")
+            state.phoneEnabled == false -> t("Off","متوقف")
+            state.phoneQuiet == null -> t("Waiting for settings","بانتظار الإعدادات")
+            state.phoneQuiet == true -> t("Quiet hours","ساعات الهدوء")
+            state.phonePausedUntil > now -> t("Paused until ","متوقف حتى ") + DateFormat.getTimeFormat(context).format(Date(state.phonePausedUntil))
+            else -> t("Enabled","مفعّل")
           }, if (state.phoneEnabled == true && state.phoneQuiet == false && state.phonePausedUntil <= now) Green else Amber)
-          Info("Mode", when (state.mode) { "always" -> "Always on"; "off" -> "Off"; else -> "Follows phone" })
-          Info("Clips today", state.clipsToday.toString())
-          if (state.lastClipAt > 0) Info("Last clip", DateUtils.getRelativeTimeSpanString(state.lastClipAt, now, DateUtils.MINUTE_IN_MILLIS).toString())
-          Info("To send", if (state.pending > 0) "${state.pending} clips" else "All sent", if (state.pending > 20) Amber else Color.White)
-          if (state.battery >= 0) Info("Battery", "${state.battery}%", if (state.battery < 20) Amber else Color.White)
+          Info(t("Mode","الوضع"), when (state.mode) { "smart" -> t("Smart coverage","تغطية ذكية"); "always" -> t("Independent","مستقل"); "off" -> t("Off","متوقف"); else -> t("Follows phone","يتبع الهاتف") })
+          Info(t("Clips today","تسجيلات اليوم"), state.clipsToday.toString())
+          if (state.lastClipAt > 0) Info(t("Last clip","آخر تسجيل"), DateUtils.getRelativeTimeSpanString(state.lastClipAt, now, DateUtils.MINUTE_IN_MILLIS).toString())
+          Info(t("To send","بانتظار الإرسال"), if (state.pending > 0) "${state.pending}" else t("All sent","تم إرسال الكل"), if (state.pending > 20) Amber else Color.White)
+          if (state.battery >= 0) Info(t("Battery","البطارية"), "${state.battery}%", if (state.battery < 20) Amber else Color.White)
         }
       }
       item {
         Text(
-          "Sends to your phone over Bluetooth. Wi-Fi can stay off.",
+          t("Sends to your phone over Bluetooth. Wi-Fi can stay off.","يرسل إلى الهاتف عبر بلوتوث. يمكن إبقاء واي فاي مغلقاً."),
           color = Grey, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp),
         )
       }

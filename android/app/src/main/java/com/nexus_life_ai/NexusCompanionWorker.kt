@@ -44,6 +44,7 @@ class NexusCompanionWorker(context:Context,params:WorkerParameters):Worker(conte
   }catch(e:Exception){Result.retry()}finally{main.post{taskContext?.removeTaskEventListener(listener)}}
  }
  companion object {
+  fun enqueue(context:Context){WorkManager.getInstance(context).enqueueUniqueWork("nexus-watch-request",ExistingWorkPolicy.KEEP,OneTimeWorkRequestBuilder<NexusCompanionWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())}
   fun schedule(context:Context){WorkManager.getInstance(context).enqueueUniquePeriodicWork("nexus-companion",ExistingPeriodicWorkPolicy.KEEP,PeriodicWorkRequestBuilder<NexusCompanionWorker>(15,TimeUnit.MINUTES).setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build())}
  }
 }

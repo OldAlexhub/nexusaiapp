@@ -15,12 +15,17 @@ class WatchListener : WearableListenerService() {
     for (event in events) {
       val path = event.dataItem.uri.path ?: continue
       when {
+        path == "/nexus/phone/intelligence" && event.type == DataEvent.TYPE_CHANGED -> {
+          val value=DataMapItem.fromDataItem(event.dataItem).dataMap.getString("value")?:continue
+          if(value.length<60000)WatchVault.put(this,"intelligence",value)
+        }
         path == WatchRecorderService.PHONE_STATE && event.type == DataEvent.TYPE_CHANGED -> {
           val state = DataMapItem.fromDataItem(event.dataItem).dataMap.getString("state") ?: continue
           WatchRecorderService.prefs(this).edit().putString("phoneState", state).apply()
           val running = WatchRecorderService.instance
           if (running != null) running.wake()
           else if (WatchRecorderService.armed(this) && WatchRecorderService.blocker(this) == null) WatchRecorderService.notifyResume(this)
+          WatchRecorderService.publishStatus(this)
         }
         path.startsWith(WatchRecorderService.CLIP) && event.type == DataEvent.TYPE_DELETED -> {
           val id = path.substringAfterLast('/')

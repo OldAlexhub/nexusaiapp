@@ -59,6 +59,9 @@ class NexusRecorderService : Service() {
       private set
     /** Live events (level, partial and final draft text, state) for the open app screen. */
     @Volatile var listener: ((String) -> Unit)? = null
+    @Volatile var playbackActive=false
+      private set
+    fun setPlayback(context:Context,active:Boolean){playbackActive=active;instance?.reconfigure(config(context));runCatching{WatchBridge.publish(context)}}
 
     private val KEYS = mapOf(
       "enabled" to false, "classification" to "personal", "keepSilence" to false, "liveDraft" to true,
@@ -79,7 +82,7 @@ class NexusRecorderService : Service() {
         when (key) {
           "classification" -> require(value in listOf("personal", "family", "professional"))
           "micSource" -> require(value in listOf("voice_recognition", "mic", "unprocessed", "camcorder"))
-          "watchMode" -> require(value in listOf("follow", "always", "off"))
+          "watchMode" -> require(value in listOf("smart", "follow", "always", "off"))
           "localKeepDays" -> require((value as Number).toInt() in 0..30)
           "bitRate" -> require((value as Number).toInt() in listOf(24000, 32000, 48000, 64000))
           "liveLanguages" -> require(value is String && value.length <= 80)
@@ -167,6 +170,7 @@ class NexusRecorderService : Service() {
         .put("live", s?.liveState() ?: JSONObject.NULL)
         .put("queue", queue.summary(startOfToday()))
         .put("watch", WatchBridge.watchStatus(context) ?: JSONObject.NULL)
+        .put("watchCommandId",NexusStore(context).cacheGet("watch-command")?:JSONObject.NULL)
         .put("liveSupported", LiveTranscriber.supported(context))
         .apply { s?.describe(this) }
     }
@@ -205,7 +209,7 @@ class NexusRecorderService : Service() {
   private var lastLevelEvent = 0L
   private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
   private val timeFormat = SimpleDateFormat("HHmmss", Locale.US)
-  private val tick = object : Runnable { override fun run() { refreshNotification(); main.postDelayed(this, 30_000) } }
+  private val tick = object : Runnable { override fun run() { refreshNotification();runCatching{WatchBridge.publish(this@NexusRecorderService)}; main.postDelayed(this, 30_000) } }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -359,7 +363,7 @@ class NexusRecorderService : Service() {
     var failures = 0
     while (!stopping) {
       val until = pausedUntil()
-      if (until > System.currentTimeMillis() || quietBlocked() || !settings.optBoolean("enabled", true)) {
+      if (playbackActive || until > System.currentTimeMillis() || quietBlocked() || !settings.optBoolean("enabled", true)) {
         recording = false
         main.post { refreshNotification() }
         emit(JSONObject().put("type", "state"))
@@ -386,10 +390,10 @@ class NexusRecorderService : Service() {
         main.post { refreshNotification() }
         emit(JSONObject().put("type", "state"))
         var frames = 0
-        while (!stopping && pausedUntil() <= System.currentTimeMillis() && !quietBlocked() && settings.optBoolean("enabled", true)) {
+        while (!stopping && !playbackActive && pausedUntil() <= System.currentTimeMillis() && !quietBlocked() && settings.optBoolean("enabled", true)) {
           val n = record.read(frame, 0, FRAME)
           // Drop a frame that straddled the boundary before it reaches storage or live transcription.
-          if (quietBlocked()) break
+          if (quietBlocked() || playbackActive) break
           if (n <= 0) { if (n == AudioRecord.ERROR_DEAD_OBJECT || n == AudioRecord.ERROR_INVALID_OPERATION) break else continue }
           if (frames++ % 500 == 0) reanchor(record, base)
           val speech = vad.process(frame, n)
@@ -524,6 +528,7 @@ class NexusRecorderService : Service() {
     out.put("recording", recording).put("speaking", speaking).put("silenced", silenced).put("level", levelDb).put("noise", noiseDb)
       .put("sessionId", sessionId).put("sessionStartedAt", sessionStarted).put("pausedUntil", pausedUntil())
       .put("lastError", lastError ?: JSONObject.NULL)
+      .put("playbackActive",playbackActive)
   }
 
   private fun emit(event: JSONObject) { listener?.let { l -> runCatching { l(event.toString()) } } }
@@ -539,6 +544,7 @@ class NexusRecorderService : Service() {
     val summary = runCatching { queue.summary(startOfToday()) }.getOrNull()
     val today = summary?.let { "${minutes(it.optLong("todayMs"))} today · ${minutes(it.optLong("todaySpeechMs"))} speech" } ?: ""
     val title = when {
+      playbackActive -> "Recording paused during audio playback"
       quietHours == null -> "Recording paused: waiting for quiet hours settings"
       quietHours?.active() == true -> "Recording paused: quiet hours"
       paused -> "Recording paused until " + android.text.format.DateFormat.getTimeFormat(this).format(Date(until))

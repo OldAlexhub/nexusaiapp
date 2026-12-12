@@ -28,15 +28,30 @@ object WatchBridge {
   const val STATE = "/nexus/phone/recorder"
   const val CLIP = "/nexus/audio/clip/"
   const val STATUS = "/nexus/watch/status"
+  const val INTELLIGENCE = "/nexus/phone/intelligence"
+  const val REQUEST = "/nexus/watch/request/"
+
+  fun publishIntelligence(context:Context,value:JSONObject){
+    val request=PutDataMapRequest.create(INTELLIGENCE).apply{dataMap.putString("value",value.toString())}.asPutDataRequest().setUrgent()
+    Wearable.getDataClient(context).putDataItem(request)
+  }
 
   fun publish(context: Context) {
     val c = NexusRecorderService.config(context)
     val s = NexusRecorderService.instance
+    val health=NexusRecorderService.status(context)
     val state = JSONObject()
       .put("enabled", c.optBoolean("enabled")).put("running", s != null)
       .put("pausedUntil", c.optLong("pausedUntil")).put("watchMode", c.optString("watchMode", "follow"))
       .put("quietHours", RecorderQuietHours.status(context))
+      .put("recording",health.optBoolean("recording")).put("silenced",health.optBoolean("silenced"))
+      .put("noise",health.optDouble("noise",0.0)).put("level",health.optDouble("level",-90.0)).put("speaking",health.optBoolean("speaking"))
+      .put("playbackActive",NexusRecorderService.playbackActive)
       .put("classification", c.optString("classification", "personal")).put("at", System.currentTimeMillis())
+    val control=JSONObject().put("enabled",c.optBoolean("enabled")).put("pausedUntil",c.optLong("pausedUntil")).put("watchMode",c.optString("watchMode","follow")).put("quietHours",RecorderQuietHours.status(context).apply{remove("active")}).put("playbackActive",NexusRecorderService.playbackActive).toString()
+    val commandId=java.security.MessageDigest.getInstance("SHA-256").digest(control.toByteArray()).joinToString(""){"%02x".format(it)}
+    state.put("commandId",commandId)
+    NexusStore(context).cacheSet("watch-command",commandId)
     val request = PutDataMapRequest.create(STATE).apply { dataMap.putString("state", state.toString()) }.asPutDataRequest().setUrgent()
     Wearable.getDataClient(context).putDataItem(request)
   }
@@ -80,6 +95,15 @@ class NexusWearListener : WearableListenerService() {
       try {
         val map = DataMapItem.fromDataItem(item).dataMap
         when {
+          path.startsWith(WatchBridge.REQUEST) -> {
+            val value=JSONObject(map.getString("value")?:continue)
+            val id=value.getString("id")
+            require(id.matches(Regex("[0-9a-f-]{36}"))&&path==WatchBridge.REQUEST+id)
+            require(value.toString().length<8000)
+            NexusStore(this).cacheSet("watch-request:$id",value.toString())
+            Tasks.await(client.deleteDataItems(item.uri),30,TimeUnit.SECONDS)
+            NexusCompanionWorker.enqueue(this)
+          }
           path.startsWith(WatchBridge.CLIP) -> {
             val meta = JSONObject(map.getString("meta") ?: continue)
             val asset = map.getAsset("audio") ?: continue

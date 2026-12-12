@@ -1,7 +1,6 @@
 import { Native, cached, saveCache } from './native';
-import { DateTime } from 'luxon';
+import {checkPrivacyRevision,privacyGeneration,cacheReadIfCurrent} from './privacyCache';
 import { useApp, type Session } from './state';
-import { geographicTimezone, prayerDay } from '../shared/core/prayer';
 import {
   recordInput,
   type LifeRecord,
@@ -72,6 +71,12 @@ export async function request<T = any>(
         value.details,
       );
     useApp.getState().set({ offline: false });
+    const current=await checkPrivacyRevision(r.headers?.get?.('X-Nexus-Privacy-Revision')??null);
+    if(!current&&body===undefined&&(!method||method==='GET')){
+      if(!retried)return request<T>(path,body,method,session,true);
+      throw new ApiError(409,'Your private information changed. Refresh this view.');
+    }
+    if(method==='DELETE')await Native.clearReadCache();
     return value;
   } catch (e) {
     if (!(e instanceof ApiError)) useApp.getState().set({ offline: true });
@@ -80,10 +85,16 @@ export async function request<T = any>(
     clearTimeout(timer);
   }
 }
-export async function read<T = any>(path: string): Promise<T> {
+export async function read<T = any>(path: string, privacyRetry=false): Promise<T> {
   try {
+    const generation=privacyGeneration();
     const data = await request<T>(path);
-    await saveCache(path, data).catch(() => {});
+    if(generation!==privacyGeneration()){
+      if(!privacyRetry)return read<T>(path,true);
+      throw new ApiError(409,'Your private information changed. Refresh this view.');
+    }
+    const stored=await cacheReadIfCurrent(path,data,generation);
+    if(!stored)throw new ApiError(409,'Your private information changed. Refresh this view.');
     return overlayPending(path, data);
   } catch (e) {
     if (e instanceof ApiError) throw e;
@@ -135,10 +146,9 @@ async function overlayPending<T>(path: string, data: T): Promise<T> {
 export async function refreshPending() {
   const pending = JSON.parse(await Native.pending());
   const imports = (await cached<any[]>('pendingImports')) ?? [];
-  const prayer = await cached('pendingPrayer');
   useApp
     .getState()
-    .set({ pending: pending.length + imports.length + (prayer ? 1 : 0) });
+    .set({ pending: pending.length + imports.length });
   return pending;
 }
 let syncing: Promise<void> | null = null;
@@ -165,29 +175,7 @@ export function synchronize() {
       }
     }
     await saveCache('pendingImports', remaining);
-    let settings = await request('/settings');
-    const pendingPrayer = await cached<any>('pendingPrayer');
-    if (pendingPrayer) {
-      if (settings.prayer?.locationMode === 'device') {
-        const { latitude, longitude, timezone, locationUpdatedAt } =
-          pendingPrayer.prayer;
-        settings = await request(
-          '/settings/prayer',
-          {
-            version: settings.version,
-            prayer: {
-              ...settings.prayer,
-              latitude,
-              longitude,
-              timezone,
-              locationUpdatedAt,
-            },
-          },
-          'PUT',
-        );
-      }
-      await saveCache('pendingPrayer', null);
-    }
+    const settings = await request('/settings');
     await saveCache('/settings', settings);
     useApp.getState().set({
       language: settings.preferences.language,
@@ -241,64 +229,4 @@ export async function importTranscript(value: any) {
     await saveCache('pendingImports', pending);
     return { pending: true };
   }
-}
-export async function refreshGeography() {
-  const settings = await read('/settings');
-  const pending = await cached<any>('pendingPrayer');
-  if (pending && settings.prayer?.locationMode === 'device')
-    settings.prayer = pending.prayer;
-  if (settings.prayer?.locationMode !== 'device') return null;
-  const point = JSON.parse(await Native.getLocation());
-  const previous = settings.prayer;
-  const timezone = geographicTimezone(point.latitude, point.longitude);
-  const changed =
-    Math.abs(point.latitude - previous.latitude) > 0.01 ||
-    Math.abs(point.longitude - previous.longitude) > 0.01 ||
-    timezone !== previous.timezone;
-  if (!changed) return previous;
-  const prayer = {
-    ...previous,
-    latitude: point.latitude,
-    longitude: point.longitude,
-    timezone,
-    locationUpdatedAt: new Date(point.timestamp).toISOString(),
-  };
-  await saveCache('/settings', { ...settings, prayer });
-  await saveCache('pendingPrayer', { version: settings.version, prayer });
-  const plan = await cached<any>('notification_plan');
-  if (plan) {
-    const items = plan.items.flatMap((item: any) => {
-      if (item.schedule?.type !== 'prayer') return [item];
-      const day =
-        item.occurrenceDate ??
-        DateTime.fromISO(item.scheduled_at)
-          .setZone(previous.timezone)
-          .toISODate();
-      const at = prayerDay(prayer, day).prayers.find(
-        p => p.name === item.schedule.prayer,
-      )?.at;
-      if (!at) return [];
-      const timestamp = Date.parse(at) + item.schedule.offsetMinutes * 60000;
-      return timestamp > Date.now()
-        ? [{ ...item, scheduled_at: new Date(timestamp).toISOString() }]
-        : [];
-    });
-    await Native.scheduleNotifications(JSON.stringify({ ...plan, items }));
-  }
-  try {
-    const saved = await request(
-      '/settings/prayer',
-      { version: settings.version, prayer },
-      'PUT',
-    );
-    await saveCache('/settings', saved);
-    await saveCache('pendingPrayer', null);
-    await synchronize();
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 409)
-      throw new Error(
-        'Prayer settings changed elsewhere. Your current location is retained locally; review the conflict in settings.',
-      );
-  }
-  return prayer;
 }

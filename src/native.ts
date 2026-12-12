@@ -7,6 +7,10 @@ export const Native = NativeModules.NexusNative as {
   recorderResume(): Promise<boolean>;
   recorderEnsure(): Promise<boolean>;
   recorderStatus(): Promise<string>;
+  calendarSnapshot(): Promise<string>;
+  watchPublish(value: string): Promise<boolean>;
+  watchRequests(): Promise<string>;
+  watchAck(id: string): Promise<boolean>;
   recorderConfigure(patch: string): Promise<string>;
   recorderRecent(limit: number): Promise<string>;
   recorderUploadNow(): Promise<boolean>;
@@ -15,6 +19,9 @@ export const Native = NativeModules.NexusNative as {
   watchInstall(code: string, address: string): Promise<string>;
   playRecording(chunkId: string, offsetMs: number): Promise<boolean>;
   stopPlayback(): Promise<boolean>;
+  playbackStatus(): Promise<string>;
+  pausePlayback(paused: boolean): Promise<boolean>;
+  seekPlayback(positionMs: number): Promise<boolean>;
   openAppSettings(): void;
   getSession(): Promise<string | null>;
   connectPersonal(token: string | null): Promise<string>;
@@ -27,6 +34,7 @@ export const Native = NativeModules.NexusNative as {
   exportReport(id: string, format: string): Promise<boolean>;
   exportConversationReport(id: string, share: boolean): Promise<boolean>;
   cacheGet(key: string): Promise<string | null>;
+  clearReadCache(): Promise<boolean>;
   cacheSet(key: string, value: string): Promise<boolean>;
   enqueue(value: string): Promise<boolean>;
   pending(): Promise<string>;

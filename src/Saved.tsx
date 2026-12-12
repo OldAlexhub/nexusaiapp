@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {ProjectIntelligence} from './ProjectIntelligence';
 import {
   View,
   Text,
@@ -28,7 +29,7 @@ import {
 } from './ui';
 import { Reading } from './Reading';
 import { RecordActions } from './RecordActions';
-import { LessonPractice, LessonVisual } from './Learning';
+
 import { MeetingAudio } from './MeetingAudio';
 import { queueMeeting, pendingMeetings, removeMeeting } from './meetingInbox';
 
@@ -124,11 +125,8 @@ export function SavedScreen({ navigation }: any) {
         {[
           ['', t('All', 'الكل')],
           ['meetings', t('Meetings', 'الاجتماعات')],
-          ['academy', t('Learning', 'التعلم')],
-          ['family', t('Family', 'العائلة')],
           ['memory', t('Memory', 'الذاكرة')],
           ['projects', t('Projects', 'المشاريع')],
-          ['worship', t('Worship', 'العبادة')],
         ].map(([id, label]) => (
           <Pressable
             key={id}
@@ -319,6 +317,7 @@ export function SavedDetailScreen({ route, navigation }: any) {
             : undefined
         }
       />
+      {r.kind==='project'&&<ProjectIntelligence id={r.id} navigation={navigation}/>}
       {r.kind === 'meeting' && (
         <Card>
           <Body muted>
@@ -415,37 +414,6 @@ export function SavedDetailScreen({ route, navigation }: any) {
         )
       ) : (
         section(t('For you', 'لك'), r.content)
-      )}
-      {r.kind === 'lesson' && (
-        <>
-          <LessonVisual visual={r.data.visual} />
-          {section(t('The idea', 'الفكرة'), r.data.intuition)}
-          {section(t('Work through it', 'تعلم خطوة بخطوة'), r.data.derivation)}
-          {section(t('Examples', 'أمثلة'), r.data.examples)}
-          {section(t('Try it yourself', 'جرب بنفسك'), r.data.questions)}
-          <LessonPractice record={r} ask={ask} />
-          <Card>
-            <Input
-              label={t('Your answer or question', 'إجابتك أو سؤالك')}
-              value={answer}
-              onChangeText={setAnswer}
-              multiline
-              placeholder={t('Explain it in your own words…', 'اشرح بطريقتك…')}
-            />
-            <Button
-              title={t(
-                'Get feedback & the next step',
-                'احصل على ملاحظات والخطوة التالية',
-              )}
-              disabled={!answer.trim()}
-              onPress={() =>
-                ask(
-                  `My answer/question about this lesson: ${answer}\nGive me useful feedback, remember what I understand and struggle with, and prepare the next suitable exercise.`,
-                )
-              }
-            />
-          </Card>
-        </>
       )}
       {r.kind === 'meeting' && (
         <>

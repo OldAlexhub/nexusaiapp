@@ -509,9 +509,9 @@ export function CompanionScreen({ navigation }: any) {
                   ),
                 ],
                 [
-                  t('Learn something that matters', 'تعلم شيئاً يهمك'),
+                  t('Review commitments that matters', 'تعلم شيئاً يهمك'),
                   t(
-                    'Help me choose the next useful lesson from my notes and learning goals.',
+                    'What commitments need my attention?',
                     'ساعدني في اختيار الدرس المفيد التالي بناءً على ملاحظاتي وأهدافي التعليمية.',
                   ),
                 ],
@@ -598,7 +598,7 @@ export function CompanionScreen({ navigation }: any) {
             >
               <Body muted style={{ fontSize: 13 }}>
                 {t(
-                  'Nexus LLM needs server setup. Your messages stay saved until it is ready.',
+                  'Connect ChatGPT in your profile. Your messages are saved until your phone can process them.',
                   'أكمل إعداد Nexus LLM على الخادم. رسائلك محفوظة حتى يصبح جاهزًا.',
                 )}
               </Body>

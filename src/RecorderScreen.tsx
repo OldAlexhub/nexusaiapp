@@ -330,6 +330,7 @@ function ServerCard({ data, error }: { data: any; error: unknown }) {
 function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: (mode: string) => void }) {
   const t = useT(), c = useColors();
   const w = status?.watch;
+  const fresh=!!w?.receivedAt&&Date.now()-w.receivedAt<120000;
   const seen = w?.receivedAt ? DateTime.fromMillis(w.receivedAt).toRelative() : null;
   return (
     <Card>
@@ -340,7 +341,7 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
       {w ? (
         <>
           <Body>
-            {w.recording ? t('Listening', 'تستمع') : w.reason || (w.armed ? t('Armed', 'جاهزة') : t('Off', 'متوقفة'))}
+            {!fresh?t('Watch status is out of date','حالة الساعة غير محدثة'):w.recording ? t('Listening', 'تستمع') : w.reason || (w.armed ? t('Armed', 'جاهزة') : t('Off', 'متوقفة'))}
             {w.battery >= 0 ? ` · ${w.battery}%${w.charging ? ' ⚡' : ''}` : ''}
           </Body>
           <Body muted>
@@ -348,6 +349,7 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
             {w.pendingClips ? ` · ${w.pendingClips} ${t('still on the watch', 'ما زالت على الساعة')}` : ''}
             {seen ? ` · ${t('seen', 'آخر ظهور')} ${seen}` : ''}
           </Body>
+          <Body muted>{fresh&&status?.watchCommandId&&w.receivedPhoneCommandId===status.watchCommandId?t('Watch received the current phone controls. Recording status is shown above.','استلمت الساعة إعدادات التحكم الحالية. حالة التسجيل ظاهرة بالأعلى.'):t('Waiting for the watch to acknowledge the current controls. Use local Stop on the watch if disconnected.','بانتظار تأكيد الساعة لإعدادات التحكم. استخدم إيقاف التسجيل على الساعة عند انقطاع الاتصال.')}</Body>
         </>
       ) : (
         <Body muted>
@@ -360,6 +362,7 @@ function WatchCard({ status, onMode }: { status: RecorderStatus | null; onMode: 
         label={t('Watch microphone', 'ميكروفون الساعة')}
         value={status?.config.watchMode ?? 'follow'}
         options={[
+          { value: 'smart', label: t('Smart: watch helps when phone audio is weak or unavailable', 'ذكي: تساعد الساعة عند ضعف صوت الهاتف أو انقطاعه') },
           { value: 'follow', label: t('Follow the phone recorder', 'يتبع مسجل الهاتف') },
           { value: 'always', label: t('Independent of phone (still follows quiet hours)', 'مستقل عن الهاتف (يلتزم بساعات الهدوء)') },
           { value: 'off', label: t('Off', 'متوقف') },

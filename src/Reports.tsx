@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Switch, Pressable } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { modules } from '../shared/core/index';
+import { activeModules as modules } from '../shared/core/product';
 import { Native } from './native';
 import { read, request } from './services';
 import { startCompanion } from './companion';
@@ -280,7 +280,7 @@ export function ReportsScreen({ route, navigation }: any) {
               {[
                 ['records', t('Records', 'السجلات')],
                 ['completed', t('Completed', 'المكتمل')],
-                ['learningMinutes', t('Study minutes', 'دقائق التعلم')],
+                ['conversations', t('Conversations', 'المحادثات')],
               ].map(([key, text]) => (
                 <View key={key} style={{ flex: 1 }}>
                   <Body style={{ fontSize: 27, fontWeight: '700' }}>

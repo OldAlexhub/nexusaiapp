@@ -57,9 +57,11 @@ const requestMock = request as jest.Mock,
   infer = Native.chatInfer as jest.Mock;
 beforeEach(async () => {
   await saveCache('companion-outbox', []);
+  await saveCache('selected-thread', null);
   await saveCache('meeting-inbox', []);
   await saveCache('/settings', {});
   jest.clearAllMocks();
+  (Native.chatAccounts as jest.Mock).mockReset().mockResolvedValue(JSON.stringify({accounts:[{active:true,authorized:true,clientId:"test-account"}]}));
   useApp.setState({
     session: {
       baseUrl: 'https://example.test',
@@ -138,7 +140,7 @@ test('A lost enqueue response retains the same request ID and retries safely', a
   expect(requestMock.mock.calls.filter(([p]) => p === '/companion/runs').every(([, b]) => b.id === id)).toBe(true);
   expect(infer).not.toHaveBeenCalled();
 });
-test('Server readiness and completed history are reflected without a phone model catalog', async () => {
+test('Native authorization and completed history load without requesting the model catalog', async () => {
   (read as jest.Mock).mockImplementation(async (path: string) => path === '/ai/provider' ? { ready: true } : { items: [{ id: 'saved', status: 'completed', response: 'Ready' }] });
   await refreshCompanion(); expect(useCompanion.getState().authorized).toBe(true);
   expect(useCompanion.getState().items[0].response).toBe('Ready'); expect(Native.chatModels).not.toHaveBeenCalled();
@@ -225,16 +227,16 @@ describe('Chat threads', () => {
     useCompanion.setState({ threadId: null, threadDraft: false, threadTitle: '', threads: [], threadsSupported: false, items: [] });
   const runBodies = () => requestMock.mock.calls.filter(([p]) => p === '/companion/runs').map(([, b]) => b);
   beforeEach(reset);
-  test('A chat quiet for hours is not continued: the app opens a new chat and sends into it', async () => {
+  test('A chat remains selected after hours of inactivity and keeps its history', async () => {
     (read as jest.Mock).mockImplementation(async (path: string) =>
       path === '/ai/provider' ? { ready: true }
         : { thread: { id: 'old-thread', title: 'Yesterday', updated_at: hours(20) }, items: [{ id: 'r1', status: 'completed', created_at: hours(20) }] });
     await refreshCompanion();
     const s = useCompanion.getState();
-    expect(s.threadDraft).toBe(true); expect(s.threadId).not.toBe('old-thread'); expect(s.items).toEqual([]);
+    expect(s.threadDraft).toBe(false); expect(s.threadId).toBe('old-thread'); expect(s.items.map(r=>r.id)).toEqual(['r1']);
     await sendCompanion('What did we decide today?'); await processCompanion();
     expect(runBodies()[0].threadId).toBe(s.threadId);
-    expect(useCompanion.getState().threadTitle).toBe('What did we decide today?');
+    expect(useCompanion.getState().threadTitle).toBe('Yesterday');
   });
   test('A recent chat continues, and a question from another screen starts its own chat', async () => {
     (read as jest.Mock).mockImplementation(async (path: string) =>

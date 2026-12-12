@@ -11,8 +11,9 @@ export type RecorderConfig = {
   wifiOnly: boolean;
   localKeepDays: number;
   micSource: 'voice_recognition' | 'mic' | 'unprocessed' | 'camcorder';
-  watchMode: 'follow' | 'always' | 'off';
+  watchMode: 'smart' | 'follow' | 'always' | 'off';
   pausedUntil: number;
+  playbackActive?: boolean;
   bitRate: number;
 };
 export type QueueSummary = Record<string, any> & {
@@ -41,11 +42,13 @@ export type RecorderStatus = {
   sessionId?: string;
   sessionStartedAt?: number;
   pausedUntil?: number;
+  playbackActive?: boolean;
   lastError?: string | null;
   live: { status: string; languages: string[]; detected: string | null; lines: LiveLine[] } | null;
   liveSupported: boolean;
   queue: QueueSummary;
   watch: (Record<string, any> & { receivedAt?: number }) | null;
+  watchCommandId?:string|null;
 };
 
 type State = {

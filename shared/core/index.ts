@@ -59,9 +59,9 @@ export const kindModule: Record<Kind, Module> = {
   briefing: "meetings",
   action: "meetings",
   decision: "meetings",
-  person: "family",
-  event: "family",
-  idea: "family",
+  person: "memory",
+  event: "memory",
+  idea: "memory",
   subject: "academy",
   lesson: "academy",
   learning_session: "academy",
@@ -394,7 +394,7 @@ export const recordInput = z
   })
   .strict()
   .transform((v, ctx) => {
-    const parsed = dataSchemas[v.kind].safeParse(v.data);
+    const parsed = dataSchemas[v.kind].extend({excluded:z.boolean().default(false)}).safeParse(v.data);
     if (!parsed.success) {
       for (const i of parsed.error.issues)
         ctx.addIssue({ ...i, path: ["data", ...i.path] });
@@ -543,12 +543,15 @@ export const preferencesSchema = z
     quietEnd: timeOnly.default("07:00"),
     dailyNotificationLimit: z.number().int().min(0).max(50).default(6),
     aiClassifications: z.array(z.enum(classifications)).default([]),
+    automaticAnalysis: z.boolean().default(false),
+    calendarSync: z.boolean().default(false),
+  watchPreview: z.boolean().default(false),
     companionMemory: z.boolean().default(true),
     proactiveBriefing: z.boolean().default(true),
     autoOrganizeImports: z.boolean().default(true),
     backgroundCompanion: z.boolean().default(true),
     aiModules: z.array(z.enum(modules)).default([]),
-    todayModules: z.array(z.enum(modules)).default([...modules]),
+    todayModules: z.array(z.enum(modules)).default(['memory','meetings','projects','assistant']),
   })
   .strict();
 export const reportSchema = z
@@ -557,7 +560,7 @@ export const reportSchema = z
     modules: z
       .array(z.enum(modules))
       .min(1)
-      .default([...modules]),
+      .default(['memory','meetings','projects','assistant']),
     period: z
       .enum(["daily", "weekly", "monthly", "quarterly", "annual", "custom"])
       .default("weekly"),

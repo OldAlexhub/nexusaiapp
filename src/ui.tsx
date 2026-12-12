@@ -19,23 +19,23 @@ import { ChevronDown, Check, X, Inbox, AlertCircle } from 'lucide-react-native';
 import { useApp } from './state';
 import { Native } from './native';
 export const light = {
-  bg: '#F4F7F8',
+  bg: '#F7F7FA',
   surface: '#FFFFFF',
-  text: '#233F3A',
-  muted: '#637875',
-  border: '#DFE8E4',
-  primary: '#1B7068',
-  soft: '#E4F1EA',
+  text: '#202129',
+  muted: '#747581',
+  border: '#E7E7EF',
+  primary: '#6351E7',
+  soft: '#EFECFF',
   danger: '#A33731',
 };
 export const dark = {
-  bg: '#121E20',
-  surface: '#1D2D2F',
-  text: '#E5F2EC',
-  muted: '#A0B8AE',
-  border: '#344A46',
-  primary: '#91D1B8',
-  soft: '#29473C',
+  bg: '#101114',
+  surface: '#1B1C22',
+  text: '#F1F0F7',
+  muted: '#A2A1AF',
+  border: '#30313B',
+  primary: '#A497FF',
+  soft: '#282239',
   danger: '#F4A9A1',
 };
 export function useColors() {
@@ -53,7 +53,8 @@ export function Page({
   children,
   refresh,
   onRefresh,
-}: React.PropsWithChildren<{ refresh?: boolean; onRefresh?: () => void }>) {
+  scrollRef,
+}: React.PropsWithChildren<{ refresh?: boolean; onRefresh?: () => void;scrollRef?:React.RefObject<React.ElementRef<typeof ScrollView>|null> }>) {
   const c = useColors();
   const tabBarHeight = useContext(BottomTabBarHeightContext);
   return (
@@ -66,6 +67,7 @@ export function Page({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.page}
           keyboardShouldPersistTaps="handled"
           refreshControl={
@@ -182,8 +184,8 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         {
-          backgroundColor: secondary ? c.surface : '#1B7068',
-          borderColor: secondary ? c.border : '#1B7068',
+          backgroundColor: secondary ? c.surface : '#6351E7',
+          borderColor: secondary ? c.border : '#6351E7',
           opacity: pressed || disabled || busy ? 0.7 : 1,
         },
       ]}
@@ -494,7 +496,7 @@ export const styles = StyleSheet.create({
     marginBottom: 10,
   },
   body: { fontSize: 16, lineHeight: 25 },
-  card: { borderWidth: 1, borderRadius: 22, padding: 20, marginBottom: 16 },
+  card: { borderWidth: 0, borderRadius: 22, padding: 20, marginBottom: 16 },
   button: {
     borderWidth: 1,
     minHeight: 47,
